@@ -49,7 +49,7 @@ private val Panel = Color(0xFF10243A)
 private val Gold = Color(0xFFFFD166)
 private val Ice = Color(0xFF8DE4F2)
 private val Snow = Color(0xFFF3FAFF)
-private const val APP_VERSION = "1.5"
+private const val APP_VERSION = "1.6"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,6 +105,10 @@ private fun NewYearGame() {
     var giftFound by rememberSaveable { mutableStateOf(prefs.getBoolean("giftFound", false)) }
     var sideQuestDone by rememberSaveable { mutableStateOf(prefs.getBoolean("sideQuestDone", false)) }
     var musicOn by rememberSaveable { mutableStateOf(prefs.getBoolean("musicOn", true)) }
+    var evgeshaProgress by rememberSaveable { mutableIntStateOf(prefs.getInt("evgeshaProgress", 0).coerceIn(0, 10)) }
+    var evgeshaHearts by rememberSaveable { mutableIntStateOf(prefs.getInt("evgeshaHearts", 3).coerceIn(0, 3)) }
+    var evgeshaDone by rememberSaveable { mutableStateOf(prefs.getBoolean("evgeshaDone", false)) }
+    var evgeshaMessage by rememberSaveable { mutableStateOf("Евгеша преградил дорогу! Реши 10 примеров, чтобы пройти дальше.") }
     LaunchedEffect(musicOn) { prefs.edit().putBoolean("musicOn", musicOn).apply() }
     val musicTrack = remember { createWinterMusicTrack() }
     LaunchedEffect(musicOn) {
@@ -120,7 +124,7 @@ private fun NewYearGame() {
     val updateScope = rememberCoroutineScope()
     var playerX by rememberSaveable { mutableIntStateOf(prefs.getInt("playerX", 2).coerceIn(0, 4)) }
     var playerY by rememberSaveable { mutableIntStateOf(prefs.getInt("playerY", 1).coerceIn(0, 2)) }
-    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, heroHealth, gifts, giftFound, sideQuestDone, playerX, playerY) {
+    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, heroHealth, gifts, giftFound, sideQuestDone, playerX, playerY, evgeshaProgress, evgeshaHearts, evgeshaDone) {
         prefs.edit()
             .putString("screen", screen).putString("hero", hero)
             .putInt("stageIndex", stageIndex).putInt("steps", steps)
@@ -129,7 +133,8 @@ private fun NewYearGame() {
             .putBoolean("completed", completed).putInt("coins", coins)
             .putInt("bossHealth", bossHealth).putInt("heroHealth", heroHealth).putInt("gifts", gifts)
             .putBoolean("giftFound", giftFound).putBoolean("sideQuestDone", sideQuestDone).putInt("playerX", playerX)
-            .putInt("playerY", playerY).apply()
+            .putInt("playerY", playerY).putInt("evgeshaProgress", evgeshaProgress)
+            .putInt("evgeshaHearts", evgeshaHearts).putBoolean("evgeshaDone", evgeshaDone).apply()
     }
     val stage = stages[stageIndex]
     val gradient = Brush.verticalGradient(listOf(Color(0xFF12395A), Night, Color(0xFF030B15)))
@@ -156,6 +161,7 @@ private fun NewYearGame() {
                     )
                     "menu" -> MenuScreen(
                         newYearPlan = newYearPlan, newYearWish = newYearWish,
+                        evgeshaProgress = evgeshaProgress, evgeshaDone = evgeshaDone, onMiniBoss = { screen = "evgesha" },
                         onStart = {
                             stageIndex = 0; steps = 0; flakes = 0; digits = ""
                             coins = 0; completed = false; puzzleOpen = false; bossHealth = 3; heroHealth = 3
@@ -183,6 +189,30 @@ private fun NewYearGame() {
                                 }
                             }
                         }
+                    )
+                    "evgesha" -> EvgeshaScreen(
+                        progress = evgeshaProgress, hearts = evgeshaHearts, done = evgeshaDone,
+                        message = evgeshaMessage,
+                        onAnswer = { correct ->
+                            if (correct) {
+                                if (evgeshaProgress < 10) { evgeshaProgress += 1; coins += 10 }
+                                if (evgeshaProgress >= 10) {
+                                    evgeshaDone = true; coins += 100
+                                    evgeshaMessage = "Евгеша повержен! Ты решил все 10 примеров и получил бонус 100 монет! 🎉"
+                                } else evgeshaMessage = "Правильно! Попадание по Евгеше! +10 монет."
+                            } else {
+                                evgeshaHearts = (evgeshaHearts - 1).coerceAtLeast(0)
+                                evgeshaMessage = if (evgeshaHearts == 0) {
+                                    evgeshaHearts = 3
+                                    "Евгеша контратаковал! Сердца восстановлены, продолжай с того же примера."
+                                } else "Неверно! Евгеша атакует. Осталось сердец: $evgeshaHearts."
+                            }
+                        },
+                        onRestart = {
+                            evgeshaProgress = 0; evgeshaHearts = 3; evgeshaDone = false
+                            evgeshaMessage = "Начинаем испытание заново. Реши 10 примеров!"
+                        },
+                        onBack = { screen = "menu" }
                     )
                     "heroes" -> HeroScreen(hero, onSelect = { hero = it }, onBegin = {
                         screen = "game"; message = "$hero отправляется спасать Новый год!"
@@ -321,7 +351,7 @@ private fun WelcomeSurveyScreen(plan: String, wish: String, onPlan: (String) -> 
 }
 @Composable
 private fun MenuScreen(
-    newYearPlan: String, newYearWish: String, onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
+    newYearPlan: String, newYearWish: String, evgeshaProgress: Int, evgeshaDone: Boolean, onMiniBoss: () -> Unit, onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
     updateStatus: String, updateBusy: Boolean, musicOn: Boolean, onToggleMusic: () -> Unit, onCheckUpdates: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -341,6 +371,10 @@ private fun MenuScreen(
             color = Snow, fontSize = 15.sp, textAlign = TextAlign.Center, lineHeight = 22.sp)
         Spacer(Modifier.height(22.dp))
         BigButton("✨ НАЧАТЬ ПРИКЛЮЧЕНИЕ", onStart)
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onMiniBoss, modifier = Modifier.fillMaxWidth().height(54.dp)) {
+            Text(if (evgeshaDone) "🏆 ЕВГЕША ПОБЕЖДЁН — СЫГРАТЬ СНОВА" else "👾 МИНИ-БОСС ЕВГЕША • $evgeshaProgress/10")
+        }
         if (hasProgress) {
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("▶ ПРОДОЛЖИТЬ") }
@@ -592,6 +626,55 @@ private fun BossScreen(health: Int, heroHealth: Int, message: String, onHit: () 
         Text(message, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF17364D)).padding(12.dp), color = Ice, textAlign = TextAlign.Center, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
         BigButton("❄️ АТАКОВАТЬ ВОЛШЕБНЫМ СНЕЖКОМ", onHit)
+    }
+}
+
+
+@Composable
+private fun EvgeshaScreen(
+    progress: Int, hearts: Int, done: Boolean, message: String,
+    onAnswer: (Boolean) -> Unit, onRestart: () -> Unit, onBack: () -> Unit
+) {
+    val examples = listOf(2 to 7, 3 to 6, 4 to 8, 5 to 7, 6 to 6, 7 to 8, 8 to 9, 9 to 4, 7 to 7, 12 to 3)
+    val (a, b) = examples[progress.coerceIn(0, 9)]
+    val answer = a * b
+    val options = listOf(answer, answer + (if (answer % 2 == 0) 2 else 3), answer - (if (answer % 2 == 0) 4 else 2)).distinct()
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("👾 МИНИ-БОСС", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("ЕВГЕША", color = Color(0xFFFF8A80), fontSize = 30.sp, fontWeight = FontWeight.Black)
+        Text("😈", fontSize = 100.sp)
+        Text("Евгеша закрыл проход! Реши 10 примеров из таблицы умножения, чтобы победить его.", color = Snow, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(14.dp))
+        Text("ПРОГРЕСС: $progress / 10", color = Gold, fontSize = 20.sp, fontWeight = FontWeight.Black)
+        Row(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Color(0xFF294057))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(progress / 10f).background(Ice))
+        }
+        Text("❤️".repeat(hearts) + "🖤".repeat(3 - hearts), fontSize = 24.sp)
+        Spacer(Modifier.height(14.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (done || progress >= 10) {
+                    Text("🏆 ЕВГЕША ПОБЕЖДЁН!", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                    Text("Все 10 примеров решены! Бонус получен.", color = Snow, textAlign = TextAlign.Center)
+                    BigButton("🔁 ПРОЙТИ ЕЩЁ РАЗ", onRestart)
+                } else {
+                    Text("ПРИМЕР ${progress + 1} ИЗ 10", color = Ice, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    Text("$a × $b = ?", color = Snow, fontSize = 38.sp, fontWeight = FontWeight.Black)
+                    Spacer(Modifier.height(12.dp))
+                    options.forEach { value ->
+                        OutlinedButton(onClick = { onAnswer(value == answer) }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            Text(value.toString(), color = Snow, fontSize = 18.sp)
+                        }
+                    }
+                }
+                Text(message, color = Ice, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("За правильный ответ: +10 монет. За победу над Евгешей: +100 бонусных монет.", color = Gold, textAlign = TextAlign.Center, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("← В ГЛАВНОЕ МЕНЮ") }
     }
 }
 
