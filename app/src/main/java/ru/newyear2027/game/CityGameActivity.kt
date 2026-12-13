@@ -80,6 +80,10 @@ class CityGameActivity : Activity() {
         pause.setOnClickListener { game.togglePause(); hud.text = if (game.paused) "ПАУЗА  •  нажми Ⅱ чтобы продолжить" else statusText() }
 
         setContentView(root)
+        game.setMissionStage(missionStage)
+        game.setWanted(wanted)
+        game.setSideMissionStage(sideMissionStage)
+        hud.text = statusText()
     }
 
     private fun makeButton(label: String, size: Int) = TextView(this).apply {
@@ -147,7 +151,7 @@ class CityGameActivity : Activity() {
         }
     }
 
-    private fun statusText() = "ВЛАДИМИР ЧЕПРАСОВ  •  $cash\n" + if (driving) "ЗА РУЛЁМ: исследуй район" else when(missionStage) {
+    private fun statusText() = "ВЛАДИМИР ЧЕПРАСОВ  •  $cash\nЗДОРОВЬЕ: $health%\n" + if (driving) "ЗА РУЛЁМ: исследуй район" else when(missionStage) {
         0 -> "ГЛАВА 1: найди автомастерскую"
         1 -> "ГЛАВА 2: найди Грача"
         2 -> "ГЛАВА 2: забери пакет со склада"
@@ -163,14 +167,14 @@ class CityGameActivity : Activity() {
 
     private fun showPhone() {
         val objective = when {
-            missionStage < 4 -> statusText().substringAfter("\\n")
+            missionStage < 4 -> statusText().substringAfter("\n")
             sideMissionStage == 0 -> "Найди связного в восточной части района."
             sideMissionStage == 1 -> "Передай конверт у старого моста."
             else -> "Все задания завершены. Район открыт."
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("ТЕЛЕФОН ВЛАДИМИРА")
-            .setMessage("ДЕНЬГИ: $cash\\nЗДОРОВЬЕ: $health%\\nРОЗЫСК: $wanted\\n\\nТЕКУЩАЯ ЦЕЛЬ\\n$objective\\n\\nПрогресс сохраняется автоматически.")
+            .setMessage("ДЕНЬГИ: $cash\nЗДОРОВЬЕ: $health%\nРОЗЫСК: $wanted\n\nТЕКУЩАЯ ЦЕЛЬ\n$objective\n\nПрогресс сохраняется автоматически.")
             .setPositiveButton("ЗАКРЫТЬ", null).show()
     }
 
