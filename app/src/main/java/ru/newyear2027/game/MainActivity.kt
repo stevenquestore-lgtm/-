@@ -211,7 +211,9 @@ private fun NewYearGame() {
                             }
                         },
                         onAnswer = { answer ->
-                            if (answer == stage.correct) {
+                            if (answer == stage.correct && !sideQuestDone) {
+                                message = "Ответ верный! Но хранитель просит сначала выполнить его побочное задание из трёх загадок."
+                            } else if (answer == stage.correct) {
                                 digits += stage.digit; coins += 25
                                 message = "Верно! ${stage.reward}. Получено +25 монет."
                                 puzzleOpen = false
