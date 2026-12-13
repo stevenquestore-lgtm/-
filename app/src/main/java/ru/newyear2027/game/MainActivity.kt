@@ -14,6 +14,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -49,7 +50,7 @@ private val Panel = Color(0xFF10243A)
 private val Gold = Color(0xFFFFD166)
 private val Ice = Color(0xFF8DE4F2)
 private val Snow = Color(0xFFF3FAFF)
-private const val APP_VERSION = "1.7"
+private const val APP_VERSION = "1.8"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,6 +113,7 @@ private fun NewYearGame() {
     var natahaProgress by rememberSaveable { mutableIntStateOf(prefs.getInt("natahaProgress", 0).coerceIn(0, 8)) }
     var natahaHearts by rememberSaveable { mutableIntStateOf(prefs.getInt("natahaHearts", 3).coerceIn(0, 3)) }
     var natahaDone by rememberSaveable { mutableStateOf(prefs.getBoolean("natahaDone", false)) }
+    var auroraDone by rememberSaveable { mutableStateOf(prefs.getBoolean("auroraDone", false)) }
     var natahaMessage by rememberSaveable { mutableStateOf("Натаха охраняет праздничный бар безалкогольных коктейлей. Ответь на 8 вопросов, чтобы пройти!") }
     LaunchedEffect(musicOn) { prefs.edit().putBoolean("musicOn", musicOn).apply() }
     val musicTrack = remember { createWinterMusicTrack() }
@@ -128,7 +130,7 @@ private fun NewYearGame() {
     val updateScope = rememberCoroutineScope()
     var playerX by rememberSaveable { mutableIntStateOf(prefs.getInt("playerX", 2).coerceIn(0, 4)) }
     var playerY by rememberSaveable { mutableIntStateOf(prefs.getInt("playerY", 1).coerceIn(0, 2)) }
-    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, heroHealth, gifts, giftFound, sideQuestDone, playerX, playerY, evgeshaProgress, evgeshaHearts, evgeshaDone, natahaProgress, natahaHearts, natahaDone) {
+    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, heroHealth, gifts, giftFound, sideQuestDone, playerX, playerY, evgeshaProgress, evgeshaHearts, evgeshaDone, natahaProgress, natahaHearts, natahaDone, auroraDone) {
         prefs.edit()
             .putString("screen", screen).putString("hero", hero)
             .putInt("stageIndex", stageIndex).putInt("steps", steps)
@@ -139,7 +141,8 @@ private fun NewYearGame() {
             .putBoolean("giftFound", giftFound).putBoolean("sideQuestDone", sideQuestDone).putInt("playerX", playerX)
             .putInt("playerY", playerY).putInt("evgeshaProgress", evgeshaProgress)
             .putInt("evgeshaHearts", evgeshaHearts).putBoolean("evgeshaDone", evgeshaDone)
-            .putInt("natahaProgress", natahaProgress).putInt("natahaHearts", natahaHearts).putBoolean("natahaDone", natahaDone).apply()
+            .putInt("natahaProgress", natahaProgress).putInt("natahaHearts", natahaHearts).putBoolean("natahaDone", natahaDone)
+            .putBoolean("auroraDone", auroraDone).apply()
     }
     val stage = stages[stageIndex]
     val gradient = Brush.verticalGradient(listOf(Color(0xFF12395A), Night, Color(0xFF030B15)))
@@ -168,6 +171,7 @@ private fun NewYearGame() {
                         newYearPlan = newYearPlan, newYearWish = newYearWish,
                         evgeshaProgress = evgeshaProgress, evgeshaDone = evgeshaDone, onMiniBoss = { screen = "evgesha" },
                         natahaProgress = natahaProgress, natahaDone = natahaDone, onNataha = { screen = "nataha" },
+                        auroraDone = auroraDone, onAurora = { screen = "aurora" },
                         onStart = {
                             stageIndex = 0; steps = 0; flakes = 0; digits = ""
                             coins = 0; completed = false; puzzleOpen = false; bossHealth = 3; heroHealth = 3
@@ -218,6 +222,11 @@ private fun NewYearGame() {
                             evgeshaProgress = 0; evgeshaHearts = 3; evgeshaDone = false
                             evgeshaMessage = "Начинаем испытание заново. Реши 10 примеров!"
                         },
+                        onBack = { screen = "menu" }
+                    )
+                    "aurora" -> AuroraMemoryScreen(
+                        rewardClaimed = auroraDone,
+                        onWin = { if (!auroraDone) { auroraDone = true; coins += 200 } },
                         onBack = { screen = "menu" }
                     )
                     "nataha" -> NatahaScreen(
@@ -378,7 +387,7 @@ private fun WelcomeSurveyScreen(plan: String, wish: String, onPlan: (String) -> 
 }
 @Composable
 private fun MenuScreen(
-    newYearPlan: String, newYearWish: String, evgeshaProgress: Int, evgeshaDone: Boolean, onMiniBoss: () -> Unit, natahaProgress: Int, natahaDone: Boolean, onNataha: () -> Unit, onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
+    newYearPlan: String, newYearWish: String, evgeshaProgress: Int, evgeshaDone: Boolean, onMiniBoss: () -> Unit, natahaProgress: Int, natahaDone: Boolean, onNataha: () -> Unit, auroraDone: Boolean, onAurora: () -> Unit, onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
     updateStatus: String, updateBusy: Boolean, musicOn: Boolean, onToggleMusic: () -> Unit, onCheckUpdates: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -405,6 +414,10 @@ private fun MenuScreen(
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onNataha, modifier = Modifier.fillMaxWidth().height(54.dp)) {
             Text(if (natahaDone) "🏆 НАТАХА ПОБЕЖДЕНА — СЫГРАТЬ СНОВА" else "🍹 МИНИ-БОСС НАТАХА • $natahaProgress/8")
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onAurora, modifier = Modifier.fillMaxWidth().height(54.dp)) {
+            Text(if (auroraDone) "🌌 ПОЛЯРНАЯ ПАМЯТЬ • СЫГРАТЬ ЕЩЁ" else "🌌 ТАЙНА СЕВЕРНОГО СИЯНИЯ • +200 МОНЕТ")
         }
         if (hasProgress) {
             Spacer(Modifier.height(10.dp))
@@ -761,6 +774,104 @@ private fun NatahaScreen(
         Text("Награда: +15 монет за ответ и +150 за полную победу. Вопросы — про мифы, безопасность и безалкогольные варианты.", color = Gold, textAlign = TextAlign.Center, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("← В ГЛАВНОЕ МЕНЮ") }
+    }
+}
+
+
+@Composable
+private fun AuroraMemoryScreen(
+    rewardClaimed: Boolean,
+    onWin: () -> Unit,
+    onBack: () -> Unit
+) {
+    val roundKey = rememberSaveable { mutableIntStateOf(0) }
+    val cards = remember(roundKey.intValue) {
+        listOf("🦊", "🎄", "🎁", "⭐", "🦊", "🎄", "🎁", "⭐").shuffled()
+    }
+    val matched = remember(roundKey.intValue) { mutableStateListOf<Int>() }
+    var first by remember(roundKey.intValue) { mutableIntStateOf(-1) }
+    var second by remember(roundKey.intValue) { mutableIntStateOf(-1) }
+    var moves by remember(roundKey.intValue) { mutableIntStateOf(0) }
+    var locked by remember(roundKey.intValue) { mutableStateOf(false) }
+
+    LaunchedEffect(second, roundKey.intValue) {
+        if (second >= 0) {
+            locked = true
+            delay(700)
+            if (cards[first] == cards[second]) {
+                if (first !in matched) matched.add(first)
+                if (second !in matched) matched.add(second)
+            }
+            first = -1
+            second = -1
+            locked = false
+        }
+    }
+    LaunchedEffect(matched.size) {
+        if (matched.size == cards.size) onWin()
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("🌌 СЕКРЕТ СЕВЕРНОГО СИЯНИЯ", color = Gold, fontSize = 21.sp,
+            fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+        Text("Полярная память", color = Ice, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Хранитель спрятал 4 пары магических символов. Открывай по две карточки и найди все совпадения!",
+            color = Snow, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("ХОДЫ: $moves", color = Gold, fontWeight = FontWeight.Bold)
+            Text("ПАРЫ: ${matched.size / 2}/4", color = Ice, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Panel),
+            shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(2) { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        repeat(4) { col ->
+                            val index = row * 4 + col
+                            val isOpen = index in matched || index == first || index == second
+                            OutlinedButton(
+                                onClick = {
+                                    if (!locked && index !in matched && index != first && second < 0) {
+                                        if (first < 0) first = index
+                                        else { second = index; moves += 1 }
+                                    }
+                                },
+                                enabled = !locked && index !in matched && index != first && second < 0,
+                                modifier = Modifier.weight(1f).aspectRatio(0.82f),
+                                contentPadding = PaddingValues(0.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text(if (isOpen) cards[index] else "❄️",
+                                    fontSize = 27.sp, textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (matched.size == cards.size) {
+            Text("🏆 СИЯНИЕ ВОЗВРАЩЕНО!", color = Gold, fontSize = 23.sp,
+                fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+            Text(
+                if (rewardClaimed) "Ты снова собрал все пары! Награда за это испытание уже была получена."
+                else "Все 4 пары найдены! Ты получил 200 монет и открыл тайну полярного сияния!",
+                color = Snow, textAlign = TextAlign.Center
+            )
+            BigButton("🔁 СЫГРАТЬ ЕЩЁ РАЗ", {
+                roundKey.intValue += 1
+            })
+        } else {
+            Text("Подсказка: одинаковые символы прячутся в разных местах. Не торопись!",
+                color = Ice, fontSize = 12.sp, textAlign = TextAlign.Center)
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+            Text("← В ГЛАВНОЕ МЕНЮ")
+        }
     }
 }
 
