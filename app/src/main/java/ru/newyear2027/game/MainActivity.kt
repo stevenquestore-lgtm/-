@@ -1,6 +1,8 @@
 package ru.newyear2027.game
 
 import android.os.Bundle
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.clickable
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -63,16 +65,28 @@ private val stages = listOf(
 
 @Composable
 private fun NewYearGame() {
-    var screen by rememberSaveable { mutableStateOf("menu") }
-    var hero by rememberSaveable { mutableStateOf("Дед Мороз") }
-    var stageIndex by rememberSaveable { mutableIntStateOf(0) }
-    var steps by rememberSaveable { mutableIntStateOf(0) }
-    var flakes by rememberSaveable { mutableIntStateOf(0) }
-    var digits by rememberSaveable { mutableStateOf("") }
-    var message by rememberSaveable { mutableStateOf("Исследуй локацию и найди волшебные снежинки.") }
-    var puzzleOpen by rememberSaveable { mutableStateOf(false) }
-    var completed by rememberSaveable { mutableStateOf(false) }
-    var coins by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("newyear2027_progress", android.content.Context.MODE_PRIVATE) }
+    var screen by rememberSaveable { mutableStateOf(prefs.getString("screen", "menu") ?: "menu") }
+    var hero by rememberSaveable { mutableStateOf(prefs.getString("hero", "Дед Мороз") ?: "Дед Мороз") }
+    var stageIndex by rememberSaveable { mutableIntStateOf(prefs.getInt("stageIndex", 0).coerceIn(0, stages.lastIndex)) }
+    var steps by rememberSaveable { mutableIntStateOf(prefs.getInt("steps", 0)) }
+    var flakes by rememberSaveable { mutableIntStateOf(prefs.getInt("flakes", 0).coerceIn(0, 3)) }
+    var digits by rememberSaveable { mutableStateOf(prefs.getString("digits", "") ?: "") }
+    var message by rememberSaveable { mutableStateOf(prefs.getString("message", "Исследуй локацию и найди волшебные снежинки.") ?: "") }
+    var puzzleOpen by rememberSaveable { mutableStateOf(prefs.getBoolean("puzzleOpen", false)) }
+    var completed by rememberSaveable { mutableStateOf(prefs.getBoolean("completed", false)) }
+    var coins by rememberSaveable { mutableIntStateOf(prefs.getInt("coins", 0)) }
+    var bossHealth by rememberSaveable { mutableIntStateOf(prefs.getInt("bossHealth", 3).coerceIn(0, 3)) }
+    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth) {
+        prefs.edit()
+            .putString("screen", screen).putString("hero", hero)
+            .putInt("stageIndex", stageIndex).putInt("steps", steps)
+            .putInt("flakes", flakes).putString("digits", digits)
+            .putString("message", message).putBoolean("puzzleOpen", puzzleOpen)
+            .putBoolean("completed", completed).putInt("coins", coins)
+            .putInt("bossHealth", bossHealth).apply()
+    }
     val stage = stages[stageIndex]
     val gradient = Brush.verticalGradient(listOf(Color(0xFF12395A), Night, Color(0xFF030B15)))
 
@@ -88,7 +102,12 @@ private fun NewYearGame() {
                 Spacer(Modifier.height(18.dp))
                 when (screen) {
                     "menu" -> MenuScreen(
-                        onStart = { screen = "heroes" },
+                        onStart = {
+                            stageIndex = 0; steps = 0; flakes = 0; digits = ""
+                            coins = 0; completed = false; puzzleOpen = false; bossHealth = 3
+                            message = "Выбери героя и отправляйся спасать Новый год."
+                            screen = "heroes"
+                        },
                         onContinue = { screen = if (completed) "final" else "game" },
                         hasProgress = digits.isNotEmpty() || stageIndex > 0 || flakes > 0
                     )
@@ -107,15 +126,17 @@ private fun NewYearGame() {
                                 else -> "Справа слышен тихий звон колокольчика."
                             }
                         },
-                        onSearch = {
+                        onSearch = { atTarget ->
                             if (steps < 3) {
-                                message = "Сначала пройдись по локации: нажми стрелки управления ещё ${3 - steps} раз."
+                                message = "Сначала исследуй карту: сделай ещё ${3 - steps} шага."
+                            } else if (!atTarget) {
+                                message = "Здесь пусто. Ищи мерцающую снежинку на другой клетке карты."
                             } else if (flakes < 3) {
                                 flakes += 1; coins += 5
                                 message = when (flakes) {
                                     1 -> "Нашёл первую снежинку! +5 подарочных монет."
-                                    2 -> "Ещё одна снежинка! +5 подарочных монет."
-                                    else -> "Три снежинки собраны! Теперь реши загадку."
+                                    2 -> "Нашёл вторую! Продолжай исследовать карту. +5 монет."
+                                    else -> "Все три снежинки собраны! Хранитель готовит загадку."
                                 }
                                 if (flakes == 3) puzzleOpen = true
                             }
@@ -125,7 +146,7 @@ private fun NewYearGame() {
                                 digits += stage.digit; coins += 25
                                 message = "Верно! ${stage.reward}. Получено +25 монет."
                                 puzzleOpen = false
-                                if (stageIndex == 3) { completed = true; screen = "final" }
+                                if (stageIndex == 3) { screen = "boss"; bossHealth = 3 }
                                 else { screen = "stageComplete" }
                             } else {
                                 message = "Не совсем! Попробуй ещё раз. Подсказка: внимательно прочитай загадку."
@@ -138,9 +159,20 @@ private fun NewYearGame() {
                         message = "Новая локация ждёт! Найди три снежинки."
                         screen = "game"
                     })
+                    "boss" -> BossScreen(
+                        health = bossHealth,
+                        onHit = {
+                            if (bossHealth > 1) {
+                                bossHealth -= 1; coins += 10
+                                message = "Попадание! Морозный колдун теряет силу. +10 монет."
+                            } else {
+                                bossHealth = 0; coins += 50; completed = true; screen = "final"
+                            }
+                        }
+                    )
                     "final" -> FinalScreen(digits, hero, coins, onReplay = {
                         screen = "menu"; stageIndex = 0; steps = 0; flakes = 0
-                        digits = ""; coins = 0; completed = false; puzzleOpen = false
+                        digits = ""; coins = 0; completed = false; puzzleOpen = false; bossHealth = 3
                         message = "Начни новое приключение!"
                     })
                 }
@@ -224,8 +256,21 @@ private fun HeroScreen(selected: String, onSelect: (String) -> Unit, onBegin: ()
 private fun GameScreen(
     stage: Stage, hero: String, stageIndex: Int, steps: Int, flakes: Int, digits: String,
     message: String, puzzleOpen: Boolean, onMove: (String) -> Unit,
-    onSearch: () -> Unit, onAnswer: (Int) -> Unit, onMenu: () -> Unit
+    onSearch: (Boolean) -> Unit, onAnswer: (Int) -> Unit, onMenu: () -> Unit
 ) {
+    var playerX by rememberSaveable(stageIndex) { mutableIntStateOf(2) }
+    var playerY by rememberSaveable(stageIndex) { mutableIntStateOf(1) }
+    val targetCells = listOf(0 to 0, 4 to 1, 2 to 2)
+    val target = targetCells.getOrNull(flakes)
+    fun movePlayer(direction: String) {
+        when (direction) {
+            "up" -> playerY = (playerY - 1).coerceAtLeast(0)
+            "down" -> playerY = (playerY + 1).coerceAtMost(2)
+            "left" -> playerX = (playerX - 1).coerceAtLeast(0)
+            "right" -> playerX = (playerX + 1).coerceAtMost(4)
+        }
+        onMove(direction)
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("МИР ${stageIndex + 1}/4", color = Gold, fontWeight = FontWeight.Bold)
@@ -235,14 +280,38 @@ private fun GameScreen(
         Text(stage.title, color = Snow, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
         Text(stage.place, color = Ice, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(24.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFF286080), Color(0xFF142C48), Color(0xFF0B192B)))),
-            contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("❄️  ✨  ❄️  ✨  ❄️", color = Snow, fontSize = 18.sp)
-                Text(stage.emoji, fontSize = 72.sp)
-                Text("$hero исследует локацию", color = Snow, fontWeight = FontWeight.Bold)
-                Text("🌲     🏠     🎁     🌲", fontSize = 23.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF102A43)),
+            shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("КАРТА ЛОКАЦИИ • НАЙДИ МЕРЦАЮЩИЕ КЛЕТКИ", color = Ice,
+                    fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                repeat(3) { y ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        repeat(5) { x ->
+                            val isPlayer = playerX == x && playerY == y
+                            val isTarget = target == (x to y)
+                            Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(9.dp))
+                                .background(if (isPlayer) Color(0xFF286080) else Color(0xFF18344D)),
+                                contentAlignment = Alignment.Center) {
+                                Text(when {
+                                    isPlayer -> when (hero) {
+                                        "Снегурочка" -> "👸"
+                                        "Снеговик" -> "⛄"
+                                        "Зайчик" -> "🐰"
+                                        else -> "🎅"
+                                    }
+                                    isTarget -> "✨"
+                                    (x + y + stageIndex) % 4 == 0 -> "🌲"
+                                    (x + y) % 3 == 0 -> "🎁"
+                                    else -> "❄️"
+                                }, fontSize = 20.sp)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(5.dp))
+                }
+                Text("Герой перемещается по клеткам. Снежинки мерцают ✨", color = Snow, fontSize = 11.sp)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -269,16 +338,16 @@ private fun GameScreen(
         Spacer(Modifier.height(12.dp))
         Text("УПРАВЛЕНИЕ", color = Gold, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MoveButton("▲", onClick = { onMove("up") })
+            MoveButton("▲", onClick = { movePlayer("up") })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MoveButton("◀", onClick = { onMove("left") })
-                MoveButton("▼", onClick = { onMove("down") })
-                MoveButton("▶", onClick = { onMove("right") })
+                MoveButton("◀", onClick = { movePlayer("left") })
+                MoveButton("▼", onClick = { movePlayer("down") })
+                MoveButton("▶", onClick = { movePlayer("right") })
             }
         }
         Text("Шагов по локации: $steps (нужно 3)", color = Color(0xFF9FB7CC), fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
-        BigButton(if (flakes < 3) "🔍 ИСКАТЬ СНЕЖИНКУ" else "🧩 ОТВЕТИТЬ НА ЗАГАДКУ", onSearch)
+        BigButton(if (flakes < 3) "🔍 ИСКАТЬ СНЕЖИНКУ ЗДЕСЬ" else "🧩 ОТВЕТИТЬ НА ЗАГАДКУ", { onSearch(target == (playerX to playerY)) })
         Spacer(Modifier.height(10.dp))
         Text(message, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF17364D)).padding(12.dp),
             color = Ice, textAlign = TextAlign.Center, fontSize = 13.sp)
@@ -318,6 +387,29 @@ private fun StageComplete(stageIndex: Int, digits: String, coins: Int, onNext: (
         }
         Spacer(Modifier.height(24.dp))
         BigButton("➡ СЛЕДУЮЩИЙ МИР", onNext)
+    }
+}
+
+@Composable
+private fun BossScreen(health: Int, onHit: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("⚔️ ФИНАЛЬНОЕ СРАЖЕНИЕ", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        Text("🧙‍♂️", fontSize = 86.sp)
+        Text("МОРОЗНЫЙ КОЛДУН", color = Snow, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Он пытается остановить часы 2027 года!", color = Ice, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) { index ->
+                Box(Modifier.weight(1f).height(12.dp).clip(CircleShape)
+                    .background(if (index < health) Color(0xFF68C8E8) else Color(0xFF294057)))
+            }
+        }
+        Text("Сила колдуна: $health / 3", color = Gold, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(18.dp))
+        Text("Собери всю магию снежинок в один точный удар!", color = Snow, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(18.dp))
+        BigButton("❄️ БРОСИТЬ ВОЛШЕБНЫЙ СНЕЖОК", onHit)
     }
 }
 
