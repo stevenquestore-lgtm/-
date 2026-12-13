@@ -43,7 +43,7 @@ private val Panel = Color(0xFF10243A)
 private val Gold = Color(0xFFFFD166)
 private val Ice = Color(0xFF8DE4F2)
 private val Snow = Color(0xFFF3FAFF)
-private const val APP_VERSION = "1.2"
+private const val APP_VERSION = "1.3"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +92,7 @@ private fun NewYearGame() {
     var completed by rememberSaveable { mutableStateOf(prefs.getBoolean("completed", false)) }
     var coins by rememberSaveable { mutableIntStateOf(prefs.getInt("coins", 0)) }
     var bossHealth by rememberSaveable { mutableIntStateOf(prefs.getInt("bossHealth", 3).coerceIn(0, 3)) }
+    var heroHealth by rememberSaveable { mutableIntStateOf(prefs.getInt("heroHealth", 3).coerceIn(0, 3)) }
     var gifts by rememberSaveable { mutableIntStateOf(prefs.getInt("gifts", 0)) }
     var giftFound by rememberSaveable { mutableStateOf(prefs.getBoolean("giftFound", false)) }
     var updateStatus by rememberSaveable { mutableStateOf("Установлена версия $APP_VERSION") }
@@ -99,14 +100,14 @@ private fun NewYearGame() {
     val updateScope = rememberCoroutineScope()
     var playerX by rememberSaveable { mutableIntStateOf(prefs.getInt("playerX", 2).coerceIn(0, 4)) }
     var playerY by rememberSaveable { mutableIntStateOf(prefs.getInt("playerY", 1).coerceIn(0, 2)) }
-    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, gifts, giftFound, playerX, playerY) {
+    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, heroHealth, gifts, giftFound, playerX, playerY) {
         prefs.edit()
             .putString("screen", screen).putString("hero", hero)
             .putInt("stageIndex", stageIndex).putInt("steps", steps)
             .putInt("flakes", flakes).putString("digits", digits)
             .putString("message", message).putBoolean("puzzleOpen", puzzleOpen)
             .putBoolean("completed", completed).putInt("coins", coins)
-            .putInt("bossHealth", bossHealth).putInt("gifts", gifts)
+            .putInt("bossHealth", bossHealth).putInt("heroHealth", heroHealth).putInt("gifts", gifts)
             .putBoolean("giftFound", giftFound).putInt("playerX", playerX)
             .putInt("playerY", playerY).apply()
     }
@@ -127,7 +128,7 @@ private fun NewYearGame() {
                     "menu" -> MenuScreen(
                         onStart = {
                             stageIndex = 0; steps = 0; flakes = 0; digits = ""
-                            coins = 0; completed = false; puzzleOpen = false; bossHealth = 3
+                            coins = 0; completed = false; puzzleOpen = false; bossHealth = 3; heroHealth = 3
                             gifts = 0; giftFound = false
                             playerX = 2; playerY = 1
                             message = "Выбери героя и отправляйся спасать Новый год."
@@ -193,7 +194,7 @@ private fun NewYearGame() {
                                 digits += stage.digit; coins += 25
                                 message = "Верно! ${stage.reward}. Получено +25 монет."
                                 puzzleOpen = false
-                                if (stageIndex == 3) { screen = "boss"; bossHealth = 3 }
+                                if (stageIndex == 3) { screen = "boss"; bossHealth = 3; heroHealth = 3 }
                                 else { screen = "stageComplete" }
                             } else {
                                 message = "Не совсем! Попробуй ещё раз. Подсказка: внимательно прочитай загадку."
@@ -207,17 +208,20 @@ private fun NewYearGame() {
                         message = "Новая локация ждёт! Найди три снежинки."
                         screen = "game"
                     })
-                    "boss" -> BossScreen(
-                        health = bossHealth,
-                        onHit = {
-                            if (bossHealth > 1) {
-                                bossHealth -= 1; coins += 10
-                                message = "Попадание! Морозный колдун теряет силу. +10 монет."
+                    "boss" -> BossScreen(health = bossHealth, heroHealth = heroHealth, onHit = {
+                        if (bossHealth > 1) {
+                            bossHealth -= 1; coins += 10
+                            if (heroHealth > 1) {
+                                heroHealth -= 1
+                                message = "Владимир Чепрасов атакует ледяной волной! Ты получил урон. +10 монет."
                             } else {
-                                bossHealth = 0; coins += 50; completed = true; screen = "final"
+                                heroHealth = 3
+                                message = "Босс оглушил героя! Волшебный фонарь восстановил три сердца."
                             }
+                        } else {
+                            bossHealth = 0; coins += 50; completed = true; screen = "final"
                         }
-                    )
+                    })
                     "final" -> FinalScreen(digits, hero, coins, onReplay = {
                         screen = "menu"; stageIndex = 0; steps = 0; flakes = 0
                         digits = ""; coins = 0; completed = false; puzzleOpen = false; bossHealth = 3
@@ -471,13 +475,14 @@ private fun StageComplete(stageIndex: Int, digits: String, coins: Int, onNext: (
 }
 
 @Composable
-private fun BossScreen(health: Int, onHit: () -> Unit) {
+private fun BossScreen(health: Int, heroHealth: Int, onHit: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("⚔️ ФИНАЛЬНОЕ СРАЖЕНИЕ", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
-        Text("🧙‍♂️", fontSize = 86.sp)
-        Text("МОРОЗНЫЙ КОЛДУН", color = Snow, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("Он пытается остановить часы 2027 года!", color = Ice, textAlign = TextAlign.Center)
+        Text("👹", fontSize = 112.sp)
+        Text("ВЛАДИМИР ЧЕПРАСОВ", color = Color(0xFFFF8A80), fontSize = 21.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+        Text("БОЛЬШОЙ ЛЕДЯНОЙ БОСС", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Вымышленный сказочный противник: наступает и атакует ледяными волнами!", color = Ice, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             repeat(3) { index ->
@@ -485,11 +490,18 @@ private fun BossScreen(health: Int, onHit: () -> Unit) {
                     .background(if (index < health) Color(0xFF68C8E8) else Color(0xFF294057)))
             }
         }
-        Text("Сила колдуна: $health / 3", color = Gold, fontWeight = FontWeight.Bold)
+        Text("❤️ ТВОЁ ЗДОРОВЬЕ: $heroHealth / 3", color = Snow, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) { index ->
+                Box(Modifier.weight(1f).height(12.dp).clip(CircleShape)
+                    .background(if (index < heroHealth) Color(0xFFE86B75) else Color(0xFF294057)))
+            }
+        }
+        Text("💀 ЗДОРОВЬЕ БОССА: $health / 3", color = Gold, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
-        Text("Собери всю магию снежинок в один точный удар!", color = Snow, textAlign = TextAlign.Center)
+        Text("Каждый снежок ослабляет босса, но он отвечает атакой. У тебя три сердца!", color = Snow, textAlign = TextAlign.Center)
         Spacer(Modifier.height(18.dp))
-        BigButton("❄️ БРОСИТЬ ВОЛШЕБНЫЙ СНЕЖОК", onHit)
+        BigButton("❄️ АТАКОВАТЬ ВОЛШЕБНЫМ СНЕЖКОМ", onHit)
     }
 }
 
