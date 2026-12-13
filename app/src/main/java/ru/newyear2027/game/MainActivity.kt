@@ -595,15 +595,16 @@ private suspend fun checkForGameUpdate(context: Context): String = withContext(D
                 Uri.parse("package:${context.packageName}"))
             settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(settingsIntent)
-            return@withContext "APK версии $tag скачан. Разреши установку для этого приложения, вернись в игру и нажми проверку ещё раз."
+            "APK версии $tag скачан. Разреши установку для этого приложения, вернись в игру и нажми проверку ещё раз."
+        } else {
+            val uri = FileProvider.getUriForFile(context,
+                "${context.packageName}.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(installIntent)
+            "Обновление $tag скачано. Открыл установщик Android."
         }
-        val uri = FileProvider.getUriForFile(context,
-            "${context.packageName}.fileprovider", apkFile)
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(installIntent)
     }
-    "Обновление $tag скачано. Открыл установщик Android."
 }
