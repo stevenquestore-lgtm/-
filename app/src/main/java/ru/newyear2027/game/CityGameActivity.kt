@@ -24,6 +24,7 @@ class CityGameActivity : Activity() {
     private var driving = false
     private var cash = 250
     private var missionStage = 0
+    private var wanted = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +45,7 @@ class CityGameActivity : Activity() {
             setBackgroundColor(0xAA101820.toInt())
         }
         root.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(18, 18, 0, 0) })
+        root.addView(MiniMapView(this), FrameLayout.LayoutParams(150, 150, Gravity.TOP or Gravity.END).apply { setMargins(0, 86, 22, 0) })
 
         val joystick = JoystickView(this) { x, y -> game.setMove(x, y) }
         root.addView(joystick, FrameLayout.LayoutParams(190, 190, Gravity.BOTTOM or Gravity.START).apply { setMargins(26, 0, 0, 22) })
@@ -96,15 +98,22 @@ class CityGameActivity : Activity() {
             return
         }
         if (missionStage == 2 && game.nearDrop()) {
-            missionStage = 3; cash += 750
-            game.setMissionStage(missionStage)
-            hud.text = "ЗАДАНИЕ ВЫПОЛНЕНО  •  +$750\nВладимир нашёл пакет. Внутри — фотография и номер машины. Это только начало."
+            missionStage = 3; wanted = 1
+            game.setMissionStage(missionStage); game.setWanted(wanted)
+            hud.text = "ТРЕВОГА! ПОЛИЦИЯ ИЩЕТ ВЛАДИМИРА\nУходи от преследования и доберись до безопасного гаража."
+            return
+        }
+        if (missionStage == 3 && game.nearSafeHouse()) {
+            missionStage = 4; cash += 1000; wanted = 0
+            game.setMissionStage(missionStage); game.setWanted(0)
+            hud.text = "ПОГОНЯ ОКОНЧЕНА  •  +$1000\nВладимир скрылся. На фотографии — человек, которого давно считали пропавшим."
             return
         }
         hud.text = if (driving) "Нажми ВЫЙТИ, чтобы покинуть машину" else when(missionStage) {
             0 -> "Подойди к синему маркеру автомастерской"
             1 -> "Найди Грача у старого двора"
             2 -> "Доберись до заброшенного склада"
+            3 -> "Уходи от полиции и доберись до гаража"
             else -> "Район открыт. Исследуй город и найди машину."
         }
     }
@@ -113,11 +122,26 @@ class CityGameActivity : Activity() {
         0 -> "ГЛАВА 1: найди автомастерскую"
         1 -> "ГЛАВА 2: найди Грача"
         2 -> "ГЛАВА 2: забери пакет со склада"
-        else -> "ЗАДАНИЯ ВЫПОЛНЕНЫ: свободное исследование"
+        3 -> "РОЗЫСК: $wanted  •  уходи от полиции"
+        else -> "РАЙОН ОТКРЫТ: свободное исследование"
     }
 
     override fun onPause() { super.onPause(); if (::game.isInitialized) game.onPause() }
     override fun onResume() { super.onResume(); if (::game.isInitialized) game.onResume() }
+}
+
+private class MiniMapView(context: Context) : View(context) {
+    private val p=Paint(3)
+    override fun onDraw(c: Canvas) {
+        val w=width.toFloat(); val h=height.toFloat()
+        p.color=0xCC101820.toInt(); c.drawRoundRect(0f,0f,w,h,18f,18f,p)
+        p.color=0xFF52616B.toInt(); p.strokeWidth=5f
+        c.drawLine(w*.5f,12f,w*.5f,h-12f,p); c.drawLine(12f,h*.5f,w-12f,h*.5f,p)
+        p.color=0xFF8BD5DC.toInt(); c.drawCircle(w*.5f,h*.5f,7f,p)
+        p.color=0xFFFFC45C.toInt(); c.drawCircle(w*.68f,h*.30f,5f,p)
+        p.color=0xFF5BD18A.toInt(); c.drawCircle(w*.24f,h*.76f,5f,p)
+        p.color=Color.WHITE; p.textSize=13f; c.drawText("РАЙОН",w*.34f,h-10f,p)
+    }
 }
 
 private class JoystickView(context: Context, val changed: (Float, Float) -> Unit) : View(context) {
@@ -155,6 +179,8 @@ private class CitySurface(context: Context) : GLSurfaceView(context) {
     fun nearGarage() = scene.distanceToGarage() < 3.2f
     fun nearRival() = scene.distanceToRival() < 3.4f
     fun nearDrop() = scene.distanceToDrop() < 3.4f
+    fun nearSafeHouse() = scene.distanceToSafeHouse() < 4.0f
+    fun setWanted(v: Int) { scene.wantedLevel = v }
     fun setMissionStage(v: Int) { scene.missionStage = v }
     fun toggleCamera() { scene.cameraFar = !scene.cameraFar }
     fun togglePause() { paused = !paused; scene.paused = paused }
@@ -165,6 +191,7 @@ private class CityRenderer : GLSurfaceView.Renderer {
     @Volatile var running = false; @Volatile var driving = false
     @Volatile var paused = false; @Volatile var cameraFar = false
     @Volatile var missionStage = 0
+    @Volatile var wantedLevel = 0
     private var px = 0f; private var pz = 7f; private var yaw = 0f
     private var carX = 3.2f; private var carZ = -5.2f
     private var program = 0; private var aPos = 0; private var uMvp = 0; private var uColor = 0
@@ -219,7 +246,7 @@ private class CityRenderer : GLSurfaceView.Renderer {
             }
         }
         // Garage marker and mission beacon
-        drawBox(-5f,0.08f,-5f,2.4f,0.16f,2.4f,if(missionComplete)0.1f else 0.05f,if(missionComplete)0.7f else 0.55f,0.85f)
+        drawBox(-5f,0.08f,-5f,2.4f,0.16f,2.4f,0.05f,0.55f,0.85f)
         if (missionStage == 0) drawBox(-5f,1.3f,-5f,0.18f,2.4f,0.18f,0.05f,0.85f,1f)
         if (missionStage == 1) {
             drawBox(10f,0.08f,-9f,2.4f,0.16f,2.4f,0.75f,0.48f,0.08f)
@@ -229,6 +256,22 @@ private class CityRenderer : GLSurfaceView.Renderer {
         if (missionStage == 2) {
             drawBox(15f,0.08f,12f,2.8f,0.16f,2.8f,0.8f,0.55f,0.08f)
             drawBox(15f,1.2f,12f,0.18f,2.3f,0.18f,1f,0.65f,0.12f)
+        }
+        if (missionStage == 3) {
+            drawBox(-22f,0.08f,22f,3.2f,0.16f,3.2f,0.08f,0.75f,0.42f)
+            drawBox(-22f,1.0f,22f,0.18f,2.0f,0.18f,0.08f,1f,0.4f)
+        }
+        for (i in 0..3) {
+            val tx=-24f+i*15f; val tz=sin(tick*0.35f+i)*18f
+            drawBox(tx,0.48f,tz,1.65f,0.58f,2.6f,0.18f+i*0.12f,0.25f,0.34f)
+            val nx=cos(tick*0.45f+i*2f)*18f; val nz=-20f+i*11f
+            drawBox(nx,0.78f,nz,0.34f,1.05f,0.30f,0.45f,0.52f,0.58f)
+            drawBox(nx,1.48f,nz,0.28f,0.28f,0.28f,0.62f,0.46f,0.34f)
+        }
+        if (wantedLevel > 0) {
+            val chaseX=px+6f; val chaseZ=pz+8f
+            drawBox(chaseX,0.52f,chaseZ,1.9f,0.62f,3.0f,0.08f,0.12f,0.55f)
+            drawBox(chaseX,0.92f,chaseZ,1.25f,0.28f,1.0f,if(tick.toInt()%2==0)1f else 0.08f,0.08f,0.08f)
         }
         // parked vehicle
         drawBox(carX,0.62f,carZ,2.0f,0.75f,3.5f,0.55f,0.12f,0.10f)
@@ -265,6 +308,7 @@ private class CityRenderer : GLSurfaceView.Renderer {
     fun distanceToGarage()=hypot((px+5f).toDouble(),(pz+5f).toDouble()).toFloat()
     fun distanceToRival()=hypot((px-10f).toDouble(),(pz+9f).toDouble()).toFloat()
     fun distanceToDrop()=hypot((px-15f).toDouble(),(pz-12f).toDouble()).toFloat()
+    fun distanceToSafeHouse()=hypot((px+22f).toDouble(),(pz-22f).toDouble()).toFloat()
     private fun drawBox(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,r:Float,g:Float,b:Float) {
         Matrix.setIdentityM(model,0); Matrix.translateM(model,0,x,y,z); Matrix.scaleM(model,0,sx,sy,sz)
         Matrix.multiplyMM(mvp,0,vp,0,model,0)
