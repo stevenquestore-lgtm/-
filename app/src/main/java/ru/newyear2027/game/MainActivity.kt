@@ -1,0 +1,371 @@
+package ru.newyear2027.game
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Night = Color(0xFF071526)
+private val Panel = Color(0xFF10243A)
+private val Gold = Color(0xFFFFD166)
+private val Ice = Color(0xFF8DE4F2)
+private val Snow = Color(0xFFF3FAFF)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { NewYearGame() }
+    }
+}
+
+private data class Stage(
+    val title: String, val place: String, val description: String, val emoji: String,
+    val digit: String, val question: String, val answers: List<String>,
+    val correct: Int, val reward: String
+)
+
+private val stages = listOf(
+    Stage("Заснеженная деревня", "Площадь подарков",
+        "В деревне погасли фонари. Снеговик просит найти три волшебные снежинки, чтобы зажечь праздничную гирлянду.",
+        "🏘️", "2", "Что нужно повесить на ёлку, чтобы она засияла?",
+        listOf("Сапоги", "Гирлянду", "Кастрюлю"), 1, "Первая цифра — 2"),
+    Stage("Ледяной дворец", "Зал зеркал",
+        "Снегурочка случайно заморозила дверь. Найди три ледяных кристалла и подбери ответ к загадке дворца.",
+        "🏰", "0", "Что зимой падает с неба и тает на ладони?",
+        listOf("Снежинка", "Лист", "Яблоко"), 0, "Вторая цифра — 0"),
+    Stage("Заколдованный лес", "Тропа светлячков",
+        "Лесные огоньки потеряли дорогу домой. Собери три искры, помоги зайцу и разбуди старую ель.",
+        "🌲", "2", "Как называется дом белки?",
+        listOf("Берлога", "Дупло", "Нора"), 1, "Третья цифра — 2"),
+    Stage("Башня времени", "Часовой механизм",
+        "Морозный колдун спрятал последнюю цифру внутри часов. Пройди последнее испытание и верни Новый год!",
+        "🕰️", "7", "Сколько дней в одной неделе?",
+        listOf("Пять", "Семь", "Десять"), 1, "Последняя цифра — 7")
+)
+
+@Composable
+private fun NewYearGame() {
+    var screen by rememberSaveable { mutableStateOf("menu") }
+    var hero by rememberSaveable { mutableStateOf("Дед Мороз") }
+    var stageIndex by rememberSaveable { mutableIntStateOf(0) }
+    var steps by rememberSaveable { mutableIntStateOf(0) }
+    var flakes by rememberSaveable { mutableIntStateOf(0) }
+    var digits by rememberSaveable { mutableStateOf("") }
+    var message by rememberSaveable { mutableStateOf("Исследуй локацию и найди волшебные снежинки.") }
+    var puzzleOpen by rememberSaveable { mutableStateOf(false) }
+    var completed by rememberSaveable { mutableStateOf(false) }
+    var coins by rememberSaveable { mutableIntStateOf(0) }
+    val stage = stages[stageIndex]
+    val gradient = Brush.verticalGradient(listOf(Color(0xFF12395A), Night, Color(0xFF030B15)))
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Ice, secondary = Gold, background = Night,
+        surface = Panel, onPrimary = Night, onSecondary = Night,
+        onBackground = Snow, onSurface = Snow
+    )) {
+        Box(Modifier.fillMaxSize().background(gradient)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Header(coins, digits)
+                Spacer(Modifier.height(18.dp))
+                when (screen) {
+                    "menu" -> MenuScreen(
+                        onStart = { screen = "heroes" },
+                        onContinue = { screen = if (completed) "final" else "game" },
+                        hasProgress = digits.isNotEmpty() || stageIndex > 0 || flakes > 0
+                    )
+                    "heroes" -> HeroScreen(hero, onSelect = { hero = it }, onBegin = {
+                        screen = "game"; message = "$hero отправляется спасать Новый год!"
+                    })
+                    "game" -> GameScreen(
+                        stage = stage, hero = hero, stageIndex = stageIndex, steps = steps,
+                        flakes = flakes, digits = digits, message = message, puzzleOpen = puzzleOpen,
+                        onMove = { direction ->
+                            steps += 1
+                            message = when (direction) {
+                                "up" -> "Ты пробираешься дальше по заснеженной тропе."
+                                "down" -> "Ты осматриваешь следы позади себя."
+                                "left" -> "Слева мерцает загадочный огонёк."
+                                else -> "Справа слышен тихий звон колокольчика."
+                            }
+                        },
+                        onSearch = {
+                            if (steps < 3) {
+                                message = "Сначала пройдись по локации: нажми стрелки управления ещё ${3 - steps} раз."
+                            } else if (flakes < 3) {
+                                flakes += 1; coins += 5
+                                message = when (flakes) {
+                                    1 -> "Нашёл первую снежинку! +5 подарочных монет."
+                                    2 -> "Ещё одна снежинка! +5 подарочных монет."
+                                    else -> "Три снежинки собраны! Теперь реши загадку."
+                                }
+                                if (flakes == 3) puzzleOpen = true
+                            }
+                        },
+                        onAnswer = { answer ->
+                            if (answer == stage.correct) {
+                                digits += stage.digit; coins += 25
+                                message = "Верно! ${stage.reward}. Получено +25 монет."
+                                puzzleOpen = false
+                                if (stageIndex == 3) { completed = true; screen = "final" }
+                                else { screen = "stageComplete" }
+                            } else {
+                                message = "Не совсем! Попробуй ещё раз. Подсказка: внимательно прочитай загадку."
+                            }
+                        },
+                        onMenu = { screen = "menu" }
+                    )
+                    "stageComplete" -> StageComplete(stageIndex, digits, coins, onNext = {
+                        stageIndex += 1; steps = 0; flakes = 0; puzzleOpen = false
+                        message = "Новая локация ждёт! Найди три снежинки."
+                        screen = "game"
+                    })
+                    "final" -> FinalScreen(digits, hero, coins, onReplay = {
+                        screen = "menu"; stageIndex = 0; steps = 0; flakes = 0
+                        digits = ""; coins = 0; completed = false; puzzleOpen = false
+                        message = "Начни новое приключение!"
+                    })
+                }
+                Spacer(Modifier.height(24.dp))
+                Text("НОВОГОДНЯЯ МИССИЯ • 2027", color = Color(0xFF7896B0), fontSize = 10.sp, letterSpacing = 2.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(coins: Int, digits: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("❄️ СКАЗОЧНЫЙ МИР", color = Ice, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Text("НОВЫЙ ГОД 2027", color = Snow, fontSize = 22.sp, fontWeight = FontWeight.Black)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text("🪙 $coins", color = Gold, fontWeight = FontWeight.Bold)
+            Text("🔢 ${digits.ifEmpty { "— — — —" }}", color = Ice, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun MenuScreen(onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF1D5875), Color(0xFF12213D), Color(0xFF5B283B))))
+            .padding(vertical = 28.dp, horizontal = 20.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("🎄", fontSize = 76.sp)
+                Text("СПАСИ НОВЫЙ ГОД!", color = Gold, fontSize = 25.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                Text("Четыре цифры. Четыре мира. Одно чудо.", color = Snow, textAlign = TextAlign.Center, fontSize = 13.sp)
+                Spacer(Modifier.height(12.dp))
+                Text("2   ·   0   ·   2   ·   7", color = Ice, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Морозный колдун украл цифры с волшебных часов. Помоги Деду Морозу и Снегурочке вернуть праздник!",
+            color = Snow, fontSize = 15.sp, textAlign = TextAlign.Center, lineHeight = 22.sp)
+        Spacer(Modifier.height(22.dp))
+        BigButton("✨ НАЧАТЬ ПРИКЛЮЧЕНИЕ", onStart)
+        if (hasProgress) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("▶ ПРОДОЛЖИТЬ") }
+        }
+        Spacer(Modifier.height(22.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FeatureChip("🧩 Загадки"); FeatureChip("🎁 Секреты"); FeatureChip("❄️ 4 мира")
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("ТВОЯ КОМАНДА", color = Gold, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Text("🎅   👸   ⛄   🐰   🦊", fontSize = 35.sp)
+    }
+}
+
+@Composable
+private fun HeroScreen(selected: String, onSelect: (String) -> Unit, onBegin: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("ВЫБЕРИ ГЕРОЯ", color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Black)
+        Text("Кто отправится спасать праздник?", color = Ice, fontSize = 14.sp)
+        Spacer(Modifier.height(18.dp))
+        listOf("Дед Мороз" to "🎅", "Снегурочка" to "👸", "Снеговик" to "⛄", "Зайчик" to "🐰").forEach { (name, emoji) ->
+            val active = selected == name
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(18.dp))
+                .background(if (active) Color(0xFF24506A) else Panel)
+                .border(if (active) 2.dp else 1.dp, if (active) Gold else Color(0xFF28445D), RoundedCornerShape(18.dp))
+                .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(emoji, fontSize = 34.sp)
+                Text(name, Modifier.weight(1f).padding(start = 14.dp), color = Snow, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                RadioButton(selected = active, onClick = { onSelect(name) })
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        BigButton("❄️ В ПУТЬ!", onBegin)
+    }
+}
+
+@Composable
+private fun GameScreen(
+    stage: Stage, hero: String, stageIndex: Int, steps: Int, flakes: Int, digits: String,
+    message: String, puzzleOpen: Boolean, onMove: (String) -> Unit,
+    onSearch: () -> Unit, onAnswer: (Int) -> Unit, onMenu: () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("МИР ${stageIndex + 1}/4", color = Gold, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onMenu) { Text("В МЕНЮ") }
+        }
+        Text(stage.title, color = Snow, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+        Text(stage.place, color = Ice, fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(24.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF286080), Color(0xFF142C48), Color(0xFF0B192B)))),
+            contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("❄️  ✨  ❄️  ✨  ❄️", color = Snow, fontSize = 18.sp)
+                Text(stage.emoji, fontSize = 72.sp)
+                Text("$hero исследует локацию", color = Snow, fontWeight = FontWeight.Bold)
+                Text("🌲     🏠     🎁     🌲", fontSize = 23.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(stage.description, color = Snow, fontSize = 14.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("СНЕЖИНКИ", color = Ice, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("$flakes / 3", color = Gold, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(3) { index ->
+                        Box(Modifier.weight(1f).height(9.dp).clip(CircleShape)
+                            .background(if (index < flakes) Ice else Color(0xFF294057)))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("🔢 Найденные цифры: ${digits.ifEmpty { "пока нет" }}", color = Snow, fontSize = 13.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("УПРАВЛЕНИЕ", color = Gold, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            MoveButton("▲", onClick = { onMove("up") })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MoveButton("◀", onClick = { onMove("left") })
+                MoveButton("▼", onClick = { onMove("down") })
+                MoveButton("▶", onClick = { onMove("right") })
+            }
+        }
+        Text("Шагов по локации: $steps (нужно 3)", color = Color(0xFF9FB7CC), fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        BigButton(if (flakes < 3) "🔍 ИСКАТЬ СНЕЖИНКУ" else "🧩 ОТВЕТИТЬ НА ЗАГАДКУ", onSearch)
+        Spacer(Modifier.height(10.dp))
+        Text(message, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF17364D)).padding(12.dp),
+            color = Ice, textAlign = TextAlign.Center, fontSize = 13.sp)
+        if (puzzleOpen) {
+            Spacer(Modifier.height(14.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF263B4F)), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("ЗАГАДКА ХРАНИТЕЛЯ", color = Gold, fontWeight = FontWeight.Black)
+                    Spacer(Modifier.height(8.dp))
+                    Text(stage.question, color = Snow, fontSize = 17.sp, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(10.dp))
+                    stage.answers.forEachIndexed { index, answer ->
+                        OutlinedButton(onClick = { onAnswer(index) }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            Text(answer, color = Snow)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageComplete(stageIndex: Int, digits: String, coins: Int, onNext: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("🎉", fontSize = 76.sp)
+        Text("МИР СПАСЁН!", color = Gold, fontSize = 28.sp, fontWeight = FontWeight.Black)
+        Text("Ты нашёл цифру ${stages[stageIndex].digit}!", color = Snow, fontSize = 18.sp)
+        Text(stages[stageIndex].reward, color = Ice, fontSize = 15.sp)
+        Spacer(Modifier.height(20.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("ТВОЙ ПРОГРЕСС", color = Gold, fontWeight = FontWeight.Bold)
+                Text(digits.padEnd(4, '•').toList().joinToString("   "), color = Ice, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                Text("Монеты: $coins", color = Snow)
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        BigButton("➡ СЛЕДУЮЩИЙ МИР", onNext)
+    }
+}
+
+@Composable
+private fun FinalScreen(digits: String, hero: String, coins: Int, onReplay: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("🎆", fontSize = 76.sp)
+        Text("ТЫ СПАС НОВЫЙ ГОД!", color = Gold, fontSize = 27.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+        Text("Морозный колдун побеждён. Волшебные часы снова идут!", color = Snow, fontSize = 15.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(22.dp))
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF245C70), Color(0xFF42294D))))
+            .padding(vertical = 30.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("ВОЛШЕБНЫЕ ЧАСЫ", color = Ice, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text("2027", color = Gold, fontSize = 66.sp, fontWeight = FontWeight.Black)
+                Text("✨ 🎄 ✨", fontSize = 32.sp)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Герой: $hero", color = Snow)
+        Text("Собрано цифр: ${digits.length}/4  •  Монеты: $coins", color = Ice)
+        Spacer(Modifier.height(24.dp))
+        BigButton("🔄 ИГРАТЬ ЕЩЁ РАЗ", onReplay)
+    }
+}
+
+@Composable
+private fun BigButton(label: String, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(56.dp),
+        shape = RoundedCornerShape(17.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD166), contentColor = Color(0xFF172438))) {
+        Text(label, fontWeight = FontWeight.Black, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun MoveButton(label: String, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.size(width = 76.dp, height = 48.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B4560), contentColor = Snow),
+        contentPadding = PaddingValues(0.dp)) {
+        Text(label, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun FeatureChip(label: String) {
+    Text(label, Modifier.clip(CircleShape).background(Color(0xFF17364D))
+        .padding(horizontal = 12.dp, vertical = 8.dp), color = Ice, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+}
