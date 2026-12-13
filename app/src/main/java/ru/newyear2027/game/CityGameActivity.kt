@@ -23,7 +23,7 @@ class CityGameActivity : Activity() {
     private lateinit var action: TextView
     private var driving = false
     private var cash = 250
-    private var missionDone = false
+    private var missionStage = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,16 +83,38 @@ class CityGameActivity : Activity() {
             hud.text = statusText()
             return
         }
-        if (!missionDone && game.nearGarage()) {
-            missionDone = true; cash += 500
-            hud.text = "ВЛАДИМИР ЧЕПРАСОВ  •  +$500\nГЛАВА 1 ПРОЙДЕНА\nМеханик узнал Владимира. Скоро появится новая зацепка."
-            game.setMissionComplete(true)
+        if (missionStage == 0 && game.nearGarage()) {
+            missionStage = 1; cash += 500
+            game.setMissionStage(missionStage)
+            hud.text = "ВЛАДИМИР ЧЕПРАСОВ  •  +$500\nГЛАВА 1: ВОЗВРАЩЕНИЕ\nМеханик рассказал о человеке по кличке Грач. Найди его у старого двора."
             return
         }
-        hud.text = if (driving) "Нажми ВЫЙТИ, чтобы покинуть машину" else "Подойди к машине или синему маркеру мастерской"
+        if (missionStage == 1 && game.nearRival()) {
+            missionStage = 2
+            game.setMissionStage(missionStage)
+            hud.text = "ГРАЧ: «Чепрасов? Думал, ты больше не вернёшься».\nОн оставил адрес и исчез. Забери пакет у заброшенного склада."
+            return
+        }
+        if (missionStage == 2 && game.nearDrop()) {
+            missionStage = 3; cash += 750
+            game.setMissionStage(missionStage)
+            hud.text = "ЗАДАНИЕ ВЫПОЛНЕНО  •  +$750\nВладимир нашёл пакет. Внутри — фотография и номер машины. Это только начало."
+            return
+        }
+        hud.text = if (driving) "Нажми ВЫЙТИ, чтобы покинуть машину" else when(missionStage) {
+            0 -> "Подойди к синему маркеру автомастерской"
+            1 -> "Найди Грача у старого двора"
+            2 -> "Доберись до заброшенного склада"
+            else -> "Район открыт. Исследуй город и найди машину."
+        }
     }
 
-    private fun statusText() = "ВЛАДИМИР ЧЕПРАСОВ  •  $cash\n" + if (driving) "ЗА РУЛЁМ: исследуй район" else "ГЛАВА 1: найди автомастерскую"
+    private fun statusText() = "ВЛАДИМИР ЧЕПРАСОВ  •  $cash\n" + if (driving) "ЗА РУЛЁМ: исследуй район" else when(missionStage) {
+        0 -> "ГЛАВА 1: найди автомастерскую"
+        1 -> "ГЛАВА 2: найди Грача"
+        2 -> "ГЛАВА 2: забери пакет со склада"
+        else -> "ЗАДАНИЯ ВЫПОЛНЕНЫ: свободное исследование"
+    }
 
     override fun onPause() { super.onPause(); if (::game.isInitialized) game.onPause() }
     override fun onResume() { super.onResume(); if (::game.isInitialized) game.onResume() }
@@ -131,7 +153,9 @@ private class CitySurface(context: Context) : GLSurfaceView(context) {
     fun setDriving(v: Boolean) { scene.driving = v }
     fun nearCar() = scene.distanceToCar() < 2.8f
     fun nearGarage() = scene.distanceToGarage() < 3.2f
-    fun setMissionComplete(v: Boolean) { scene.missionComplete = v }
+    fun nearRival() = scene.distanceToRival() < 3.4f
+    fun nearDrop() = scene.distanceToDrop() < 3.4f
+    fun setMissionStage(v: Int) { scene.missionStage = v }
     fun toggleCamera() { scene.cameraFar = !scene.cameraFar }
     fun togglePause() { paused = !paused; scene.paused = paused }
 }
@@ -140,7 +164,7 @@ private class CityRenderer : GLSurfaceView.Renderer {
     @Volatile var moveX = 0f; @Volatile var moveY = 0f
     @Volatile var running = false; @Volatile var driving = false
     @Volatile var paused = false; @Volatile var cameraFar = false
-    @Volatile var missionComplete = false
+    @Volatile var missionStage = 0
     private var px = 0f; private var pz = 7f; private var yaw = 0f
     private var carX = 3.2f; private var carZ = -5.2f
     private var program = 0; private var aPos = 0; private var uMvp = 0; private var uColor = 0
@@ -196,7 +220,16 @@ private class CityRenderer : GLSurfaceView.Renderer {
         }
         // Garage marker and mission beacon
         drawBox(-5f,0.08f,-5f,2.4f,0.16f,2.4f,if(missionComplete)0.1f else 0.05f,if(missionComplete)0.7f else 0.55f,0.85f)
-        if (!missionComplete) drawBox(-5f,1.3f,-5f,0.18f,2.4f,0.18f,0.05f,0.85f,1f)
+        if (missionStage == 0) drawBox(-5f,1.3f,-5f,0.18f,2.4f,0.18f,0.05f,0.85f,1f)
+        if (missionStage == 1) {
+            drawBox(10f,0.08f,-9f,2.4f,0.16f,2.4f,0.75f,0.48f,0.08f)
+            drawBox(10f,1.05f,-9f,0.72f,1.35f,0.48f,0.20f,0.17f,0.16f)
+            drawBox(10f,1.86f,-9f,0.48f,0.48f,0.44f,0.62f,0.43f,0.31f)
+        }
+        if (missionStage == 2) {
+            drawBox(15f,0.08f,12f,2.8f,0.16f,2.8f,0.8f,0.55f,0.08f)
+            drawBox(15f,1.2f,12f,0.18f,2.3f,0.18f,1f,0.65f,0.12f)
+        }
         // parked vehicle
         drawBox(carX,0.62f,carZ,2.0f,0.75f,3.5f,0.55f,0.12f,0.10f)
         drawBox(carX,1.18f,carZ-0.25f,1.65f,0.55f,1.75f,0.15f,0.24f,0.29f)
@@ -230,6 +263,8 @@ private class CityRenderer : GLSurfaceView.Renderer {
     }
     fun distanceToCar()=hypot((px-carX).toDouble(),(pz-carZ).toDouble()).toFloat()
     fun distanceToGarage()=hypot((px+5f).toDouble(),(pz+5f).toDouble()).toFloat()
+    fun distanceToRival()=hypot((px-10f).toDouble(),(pz+9f).toDouble()).toFloat()
+    fun distanceToDrop()=hypot((px-15f).toDouble(),(pz-12f).toDouble()).toFloat()
     private fun drawBox(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,r:Float,g:Float,b:Float) {
         Matrix.setIdentityM(model,0); Matrix.translateM(model,0,x,y,z); Matrix.scaleM(model,0,sx,sy,sz)
         Matrix.multiplyMM(mvp,0,vp,0,model,0)
