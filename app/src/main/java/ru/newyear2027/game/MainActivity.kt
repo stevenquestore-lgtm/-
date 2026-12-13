@@ -87,7 +87,7 @@ private val stages = listOf(
 private fun NewYearGame() {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("newyear2027_progress", android.content.Context.MODE_PRIVATE) }
-    var screen by rememberSaveable { mutableStateOf(prefs.getString("screen", if (prefs.getBoolean("welcomeSurveyDone", false)) "menu" else "welcomeSurvey") ?: "welcomeSurvey") }
+    var screen by rememberSaveable { mutableStateOf(if (prefs.getBoolean("welcomeSurveyDone", false)) (prefs.getString("screen", "menu") ?: "menu") else "welcomeSurvey") }
     var newYearPlan by rememberSaveable { mutableStateOf(prefs.getString("newYearPlan", "С семьёй") ?: "С семьёй") }
     var newYearWish by rememberSaveable { mutableStateOf(prefs.getString("newYearWish", "Счастья и здоровья") ?: "Счастья и здоровья") }
     var hero by rememberSaveable { mutableStateOf(prefs.getString("hero", "Дед Мороз") ?: "Дед Мороз") }
