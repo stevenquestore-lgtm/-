@@ -78,14 +78,17 @@ private fun NewYearGame() {
     var completed by rememberSaveable { mutableStateOf(prefs.getBoolean("completed", false)) }
     var coins by rememberSaveable { mutableIntStateOf(prefs.getInt("coins", 0)) }
     var bossHealth by rememberSaveable { mutableIntStateOf(prefs.getInt("bossHealth", 3).coerceIn(0, 3)) }
-    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth) {
+    var playerX by rememberSaveable { mutableIntStateOf(prefs.getInt("playerX", 2).coerceIn(0, 4)) }
+    var playerY by rememberSaveable { mutableIntStateOf(prefs.getInt("playerY", 1).coerceIn(0, 2)) }
+    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, playerX, playerY) {
         prefs.edit()
             .putString("screen", screen).putString("hero", hero)
             .putInt("stageIndex", stageIndex).putInt("steps", steps)
             .putInt("flakes", flakes).putString("digits", digits)
             .putString("message", message).putBoolean("puzzleOpen", puzzleOpen)
             .putBoolean("completed", completed).putInt("coins", coins)
-            .putInt("bossHealth", bossHealth).apply()
+            .putInt("bossHealth", bossHealth).putInt("playerX", playerX)
+            .putInt("playerY", playerY).apply()
     }
     val stage = stages[stageIndex]
     val gradient = Brush.verticalGradient(listOf(Color(0xFF12395A), Night, Color(0xFF030B15)))
@@ -105,6 +108,7 @@ private fun NewYearGame() {
                         onStart = {
                             stageIndex = 0; steps = 0; flakes = 0; digits = ""
                             coins = 0; completed = false; puzzleOpen = false; bossHealth = 3
+                            playerX = 2; playerY = 1
                             message = "Выбери героя и отправляйся спасать Новый год."
                             screen = "heroes"
                         },
@@ -117,6 +121,8 @@ private fun NewYearGame() {
                     "game" -> GameScreen(
                         stage = stage, hero = hero, stageIndex = stageIndex, steps = steps,
                         flakes = flakes, digits = digits, message = message, puzzleOpen = puzzleOpen,
+                        playerX = playerX, playerY = playerY,
+                        onPositionChange = { x, y -> playerX = x; playerY = y },
                         onMove = { direction ->
                             steps += 1
                             message = when (direction) {
@@ -156,6 +162,7 @@ private fun NewYearGame() {
                     )
                     "stageComplete" -> StageComplete(stageIndex, digits, coins, onNext = {
                         stageIndex += 1; steps = 0; flakes = 0; puzzleOpen = false
+                        playerX = 2; playerY = 1
                         message = "Новая локация ждёт! Найди три снежинки."
                         screen = "game"
                     })
@@ -173,6 +180,7 @@ private fun NewYearGame() {
                     "final" -> FinalScreen(digits, hero, coins, onReplay = {
                         screen = "menu"; stageIndex = 0; steps = 0; flakes = 0
                         digits = ""; coins = 0; completed = false; puzzleOpen = false; bossHealth = 3
+                        playerX = 2; playerY = 1
                         message = "Начни новое приключение!"
                     })
                 }
@@ -255,20 +263,22 @@ private fun HeroScreen(selected: String, onSelect: (String) -> Unit, onBegin: ()
 @Composable
 private fun GameScreen(
     stage: Stage, hero: String, stageIndex: Int, steps: Int, flakes: Int, digits: String,
-    message: String, puzzleOpen: Boolean, onMove: (String) -> Unit,
+    message: String, puzzleOpen: Boolean, playerX: Int, playerY: Int,
+    onPositionChange: (Int, Int) -> Unit, onMove: (String) -> Unit,
     onSearch: (Boolean) -> Unit, onAnswer: (Int) -> Unit, onMenu: () -> Unit
 ) {
-    var playerX by rememberSaveable(stageIndex) { mutableIntStateOf(2) }
-    var playerY by rememberSaveable(stageIndex) { mutableIntStateOf(1) }
     val targetCells = listOf(0 to 0, 4 to 1, 2 to 2)
     val target = targetCells.getOrNull(flakes)
     fun movePlayer(direction: String) {
+        var nextX = playerX
+        var nextY = playerY
         when (direction) {
-            "up" -> playerY = (playerY - 1).coerceAtLeast(0)
-            "down" -> playerY = (playerY + 1).coerceAtMost(2)
-            "left" -> playerX = (playerX - 1).coerceAtLeast(0)
-            "right" -> playerX = (playerX + 1).coerceAtMost(4)
+            "up" -> nextY = (nextY - 1).coerceAtLeast(0)
+            "down" -> nextY = (nextY + 1).coerceAtMost(2)
+            "left" -> nextX = (nextX - 1).coerceAtLeast(0)
+            "right" -> nextX = (nextX + 1).coerceAtMost(4)
         }
+        onPositionChange(nextX, nextY)
         onMove(direction)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
