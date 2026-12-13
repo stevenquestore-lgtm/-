@@ -267,7 +267,18 @@ private fun GameScreen(
     onPositionChange: (Int, Int) -> Unit, onMove: (String) -> Unit,
     onSearch: (Boolean) -> Unit, onAnswer: (Int) -> Unit, onMenu: () -> Unit
 ) {
-    val targetCells = listOf(0 to 0, 4 to 1, 2 to 2)
+    val targetCells = when (stageIndex) {
+        0 -> listOf(0 to 0, 4 to 1, 2 to 2)
+        1 -> listOf(4 to 0, 0 to 2, 2 to 1)
+        2 -> listOf(1 to 0, 4 to 2, 0 to 1)
+        else -> listOf(3 to 0, 0 to 2, 4 to 2)
+    }
+    val scenery = when (stageIndex) {
+        0 -> listOf("🏠", "🌲", "🎁", "⛄")
+        1 -> listOf("🧊", "🏰", "💎", "❄️")
+        2 -> listOf("🌲", "🍄", "🦊", "✨")
+        else -> listOf("🕰️", "⚙️", "🔮", "🧙")
+    }
     val target = targetCells.getOrNull(flakes)
     fun movePlayer(direction: String) {
         var nextX = playerX
@@ -293,7 +304,7 @@ private fun GameScreen(
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF102A43)),
             shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("КАРТА ЛОКАЦИИ • НАЙДИ МЕРЦАЮЩИЕ КЛЕТКИ", color = Ice,
+                Text("КАРТА ЛОКАЦИИ • СНЕЖИНКА ${(flakes + 1).coerceAtMost(3)} ИЗ 3", color = Ice,
                     fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
                 repeat(3) { y ->
@@ -312,9 +323,7 @@ private fun GameScreen(
                                         else -> "🎅"
                                     }
                                     isTarget -> "✨"
-                                    (x + y + stageIndex) % 4 == 0 -> "🌲"
-                                    (x + y) % 3 == 0 -> "🎁"
-                                    else -> "❄️"
+                                    else -> scenery[(x * 3 + y + stageIndex) % scenery.size]
                                 }, fontSize = 20.sp)
                             }
                         }
