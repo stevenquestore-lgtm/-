@@ -101,6 +101,7 @@ private fun NewYearGame() {
     var heroHealth by rememberSaveable { mutableIntStateOf(prefs.getInt("heroHealth", 3).coerceIn(0, 3)) }
     var gifts by rememberSaveable { mutableIntStateOf(prefs.getInt("gifts", 0)) }
     var giftFound by rememberSaveable { mutableStateOf(prefs.getBoolean("giftFound", false)) }
+    var sideQuestDone by rememberSaveable { mutableStateOf(prefs.getBoolean("sideQuestDone", false)) }
     var musicOn by rememberSaveable { mutableStateOf(prefs.getBoolean("musicOn", true)) }
     LaunchedEffect(musicOn) { prefs.edit().putBoolean("musicOn", musicOn).apply() }
     val musicTrack = remember { createWinterMusicTrack() }
@@ -117,7 +118,7 @@ private fun NewYearGame() {
     val updateScope = rememberCoroutineScope()
     var playerX by rememberSaveable { mutableIntStateOf(prefs.getInt("playerX", 2).coerceIn(0, 4)) }
     var playerY by rememberSaveable { mutableIntStateOf(prefs.getInt("playerY", 1).coerceIn(0, 2)) }
-    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, heroHealth, gifts, giftFound, playerX, playerY) {
+    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, heroHealth, gifts, giftFound, sideQuestDone, playerX, playerY) {
         prefs.edit()
             .putString("screen", screen).putString("hero", hero)
             .putInt("stageIndex", stageIndex).putInt("steps", steps)
@@ -125,7 +126,7 @@ private fun NewYearGame() {
             .putString("message", message).putBoolean("puzzleOpen", puzzleOpen)
             .putBoolean("completed", completed).putInt("coins", coins)
             .putInt("bossHealth", bossHealth).putInt("heroHealth", heroHealth).putInt("gifts", gifts)
-            .putBoolean("giftFound", giftFound).putInt("playerX", playerX)
+            .putBoolean("giftFound", giftFound).putBoolean("sideQuestDone", sideQuestDone).putInt("playerX", playerX)
             .putInt("playerY", playerY).apply()
     }
     val stage = stages[stageIndex]
@@ -178,6 +179,8 @@ private fun NewYearGame() {
                         stage = stage, hero = hero, stageIndex = stageIndex, steps = steps,
                         flakes = flakes, digits = digits, message = message, puzzleOpen = puzzleOpen,
                         giftFound = giftFound,
+                        sideQuestDone = sideQuestDone,
+                        onSideQuest = { screen = "sideQuest" },
                         playerX = playerX, playerY = playerY,
                         onPositionChange = { x, y -> playerX = x; playerY = y },
                         onMove = { direction ->
@@ -220,8 +223,11 @@ private fun NewYearGame() {
                         },
                         onMenu = { screen = "menu" }
                     )
+                    "sideQuest" -> SideQuestScreen(stageIndex, sideQuestDone,
+                        onComplete = { sideQuestDone = true; coins += 50; message = "Побочный квест выполнен! +50 монет!"; screen = "game" },
+                        onBack = { screen = "game" })
                     "stageComplete" -> StageComplete(stageIndex, digits, coins, onNext = {
-                        stageIndex += 1; steps = 0; flakes = 0; puzzleOpen = false; giftFound = false
+                        stageIndex += 1; steps = 0; flakes = 0; puzzleOpen = false; giftFound = false; sideQuestDone = false
                         playerX = 2; playerY = 1
                         message = "Новая локация ждёт! Найди три снежинки."
                         screen = "game"
@@ -340,7 +346,7 @@ private fun HeroScreen(selected: String, onSelect: (String) -> Unit, onBegin: ()
 @Composable
 private fun GameScreen(
     stage: Stage, hero: String, stageIndex: Int, steps: Int, flakes: Int, digits: String,
-    message: String, puzzleOpen: Boolean, giftFound: Boolean, playerX: Int, playerY: Int,
+    message: String, puzzleOpen: Boolean, giftFound: Boolean, sideQuestDone: Boolean, onSideQuest: () -> Unit, playerX: Int, playerY: Int,
     onPositionChange: (Int, Int) -> Unit, onMove: (String) -> Unit,
     onSearch: (Boolean, Boolean) -> Unit, onAnswer: (Int) -> Unit, onMenu: () -> Unit
 ) {
@@ -451,6 +457,10 @@ private fun GameScreen(
             }
         }
         Text("Шагов по локации: $steps (нужно 3)", color = Color(0xFF9FB7CC), fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onSideQuest, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+            Text(if (sideQuestDone) "✓ ПОБОЧНЫЙ КВЕСТ ВЫПОЛНЕН" else "🧭 ПОБОЧНЫЙ КВЕСТ ХРАНИТЕЛЯ")
+        }
         Spacer(Modifier.height(10.dp))
         BigButton(if (flakes < 3) "🔍 ИСКАТЬ ЗДЕСЬ" else "🧩 ОТВЕТИТЬ НА ЗАГАДКУ", {
             onSearch(target == (playerX to playerY), !giftFound && giftCell == (playerX to playerY))
@@ -606,6 +616,64 @@ private fun createWinterMusicTrack(): AudioTrack {
     track.setLoopPoints(0, pcm.size, -1)
     track.setVolume(0.28f)
     return track
+}
+
+private data class SideRiddle(val story: String, val question: String, val answers: List<String>, val correct: Int)
+
+private val sideRiddles = listOf(
+    listOf(
+        SideRiddle("Снеговик потерял нос в сугробе.", "Что обычно служит снеговику носом?", listOf("Морковь", "Ключ", "Шишка"), 0),
+        SideRiddle("Эльф просит помочь украсить площадь.", "Что зажигают в полночь в небе?", listOf("Фонари", "Фейерверк", "Свечи на торте"), 1),
+        SideRiddle("Старый почтальон ищет адрес мастерской.", "Кто доставляет подарки в новогоднюю ночь?", listOf("Почтальон", "Дед Мороз", "Пингвин"), 1)
+    ),
+    listOf(
+        SideRiddle("Ледяная сова охраняет проход.", "Из чего состоит лёд?", listOf("Из замёрзшей воды", "Из песка", "Из дыма"), 0),
+        SideRiddle("Зеркальный зал погас.", "Какой источник света не требует электричества?", listOf("Солнце", "Телевизор", "Роутер"), 0),
+        SideRiddle("Принцесса ищет самый тёплый подарок.", "Что лучше всего согревает зимой?", listOf("Ледяной куб", "Шерстяной шарф", "Снежок"), 1)
+    ),
+    listOf(
+        SideRiddle("Заяц услышал странный стук у дерева.", "Какое дерево сбрасывает иголки каждую осень?", listOf("Ель", "Сосна", "Лиственница"), 2),
+        SideRiddle("Лесной дух загадал вопрос.", "Какое животное спит зимой в берлоге?", listOf("Медведь", "Лиса", "Белка"), 0),
+        SideRiddle("Светлячки потеряли дорогу.", "Что помогает найти север ночью?", listOf("Компас", "Полярная звезда", "Ракушка"), 1)
+    ),
+    listOf(
+        SideRiddle("Часовщик перепутал стрелки.", "Сколько минут в одном часе?", listOf("30", "60", "100"), 1),
+        SideRiddle("Механизм остановился.", "Что показывает время?", listOf("Термометр", "Барометр", "Часы"), 2),
+        SideRiddle("Последняя дверь заперта числовым кодом.", "Какое число идёт после 2026?", listOf("2025", "2027", "2030"), 1)
+    )
+)
+
+@Composable
+private fun SideQuestScreen(stageIndex: Int, alreadyDone: Boolean, onComplete: () -> Unit, onBack: () -> Unit) {
+    var questionIndex by rememberSaveable(stageIndex) { mutableIntStateOf(0) }
+    var feedback by rememberSaveable(stageIndex) { mutableStateOf("Помоги жителям локации и получи 50 монет!") }
+    val riddles = sideRiddles[stageIndex.coerceIn(0, sideRiddles.lastIndex)]
+    val riddle = riddles[questionIndex.coerceIn(0, riddles.lastIndex)]
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("🧭 ПОБОЧНОЕ ПРИКЛЮЧЕНИЕ", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+        Text("Задание " + (questionIndex + 1) + " из 3", color = Ice, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(14.dp))
+        Text(listOf("⛄", "🦉", "🦊", "🧙")[stageIndex], fontSize = 76.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (alreadyDone) "ЗАДАНИЕ УЖЕ ВЫПОЛНЕНО" else riddle.story, color = Ice, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                Text(if (alreadyDone) "Житель благодарит тебя за помощь!" else riddle.question, color = Snow, fontSize = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(14.dp))
+                if (!alreadyDone) riddle.answers.forEachIndexed { index, answer ->
+                    OutlinedButton(onClick = {
+                        if (index == riddle.correct) {
+                            if (questionIndex == riddles.lastIndex) onComplete()
+                            else { questionIndex += 1; feedback = "Верно! Следующее испытание ждёт тебя." }
+                        } else feedback = "Не угадал! Подумай ещё и попробуй снова."
+                    }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(answer, color = Snow) }
+                }
+                Text(if (alreadyDone) "Награда уже получена: 50 монет." else feedback, color = Gold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        BigButton("ВЕРНУТЬСЯ К КАРТЕ", onBack)
+    }
 }
 
 private suspend fun checkForGameUpdate(context: Context): String = withContext(Dispatchers.IO) {
