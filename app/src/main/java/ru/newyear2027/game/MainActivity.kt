@@ -78,16 +78,19 @@ private fun NewYearGame() {
     var completed by rememberSaveable { mutableStateOf(prefs.getBoolean("completed", false)) }
     var coins by rememberSaveable { mutableIntStateOf(prefs.getInt("coins", 0)) }
     var bossHealth by rememberSaveable { mutableIntStateOf(prefs.getInt("bossHealth", 3).coerceIn(0, 3)) }
+    var gifts by rememberSaveable { mutableIntStateOf(prefs.getInt("gifts", 0)) }
+    var giftFound by rememberSaveable { mutableStateOf(prefs.getBoolean("giftFound", false)) }
     var playerX by rememberSaveable { mutableIntStateOf(prefs.getInt("playerX", 2).coerceIn(0, 4)) }
     var playerY by rememberSaveable { mutableIntStateOf(prefs.getInt("playerY", 1).coerceIn(0, 2)) }
-    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, playerX, playerY) {
+    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, gifts, giftFound, playerX, playerY) {
         prefs.edit()
             .putString("screen", screen).putString("hero", hero)
             .putInt("stageIndex", stageIndex).putInt("steps", steps)
             .putInt("flakes", flakes).putString("digits", digits)
             .putString("message", message).putBoolean("puzzleOpen", puzzleOpen)
             .putBoolean("completed", completed).putInt("coins", coins)
-            .putInt("bossHealth", bossHealth).putInt("playerX", playerX)
+            .putInt("bossHealth", bossHealth).putInt("gifts", gifts)
+            .putBoolean("giftFound", giftFound).putInt("playerX", playerX)
             .putInt("playerY", playerY).apply()
     }
     val stage = stages[stageIndex]
@@ -101,13 +104,14 @@ private fun NewYearGame() {
         Box(Modifier.fillMaxSize().background(gradient)) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Header(coins, digits)
+                Header(coins, digits, gifts)
                 Spacer(Modifier.height(18.dp))
                 when (screen) {
                     "menu" -> MenuScreen(
                         onStart = {
                             stageIndex = 0; steps = 0; flakes = 0; digits = ""
                             coins = 0; completed = false; puzzleOpen = false; bossHealth = 3
+                            gifts = 0; giftFound = false
                             playerX = 2; playerY = 1
                             message = "Выбери героя и отправляйся спасать Новый год."
                             screen = "heroes"
@@ -121,6 +125,7 @@ private fun NewYearGame() {
                     "game" -> GameScreen(
                         stage = stage, hero = hero, stageIndex = stageIndex, steps = steps,
                         flakes = flakes, digits = digits, message = message, puzzleOpen = puzzleOpen,
+                        giftFound = giftFound,
                         playerX = playerX, playerY = playerY,
                         onPositionChange = { x, y -> playerX = x; playerY = y },
                         onMove = { direction ->
@@ -132,9 +137,12 @@ private fun NewYearGame() {
                                 else -> "Справа слышен тихий звон колокольчика."
                             }
                         },
-                        onSearch = { atTarget ->
+                        onSearch = { atTarget, atGift ->
                             if (steps < 3) {
                                 message = "Сначала исследуй карту: сделай ещё ${3 - steps} шага."
+                            } else if (atGift && !giftFound) {
+                                giftFound = true; gifts += 1; coins += 15
+                                message = "Секретный подарок найден! 🎁 +15 монет. Он добавлен в коллекцию."
                             } else if (!atTarget) {
                                 message = "Здесь пусто. Ищи мерцающую снежинку на другой клетке карты."
                             } else if (flakes < 3) {
@@ -161,7 +169,7 @@ private fun NewYearGame() {
                         onMenu = { screen = "menu" }
                     )
                     "stageComplete" -> StageComplete(stageIndex, digits, coins, onNext = {
-                        stageIndex += 1; steps = 0; flakes = 0; puzzleOpen = false
+                        stageIndex += 1; steps = 0; flakes = 0; puzzleOpen = false; giftFound = false
                         playerX = 2; playerY = 1
                         message = "Новая локация ждёт! Найди три снежинки."
                         screen = "game"
@@ -180,6 +188,7 @@ private fun NewYearGame() {
                     "final" -> FinalScreen(digits, hero, coins, onReplay = {
                         screen = "menu"; stageIndex = 0; steps = 0; flakes = 0
                         digits = ""; coins = 0; completed = false; puzzleOpen = false; bossHealth = 3
+                        gifts = 0; giftFound = false
                         playerX = 2; playerY = 1
                         message = "Начни новое приключение!"
                     })
@@ -192,14 +201,14 @@ private fun NewYearGame() {
 }
 
 @Composable
-private fun Header(coins: Int, digits: String) {
+private fun Header(coins: Int, digits: String, gifts: Int) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("❄️ СКАЗОЧНЫЙ МИР", color = Ice, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Text("НОВЫЙ ГОД 2027", color = Snow, fontSize = 22.sp, fontWeight = FontWeight.Black)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text("🪙 $coins", color = Gold, fontWeight = FontWeight.Bold)
+            Text("🪙 $coins   🎁 $gifts", color = Gold, fontWeight = FontWeight.Bold)
             Text("🔢 ${digits.ifEmpty { "— — — —" }}", color = Ice, fontSize = 12.sp)
         }
     }
@@ -263,7 +272,7 @@ private fun HeroScreen(selected: String, onSelect: (String) -> Unit, onBegin: ()
 @Composable
 private fun GameScreen(
     stage: Stage, hero: String, stageIndex: Int, steps: Int, flakes: Int, digits: String,
-    message: String, puzzleOpen: Boolean, playerX: Int, playerY: Int,
+    message: String, puzzleOpen: Boolean, giftFound: Boolean, playerX: Int, playerY: Int,
     onPositionChange: (Int, Int) -> Unit, onMove: (String) -> Unit,
     onSearch: (Boolean) -> Unit, onAnswer: (Int) -> Unit, onMenu: () -> Unit
 ) {
@@ -280,6 +289,12 @@ private fun GameScreen(
         else -> listOf("🕰️", "⚙️", "🔮", "🧙")
     }
     val target = targetCells.getOrNull(flakes)
+    val giftCell = when (stageIndex) {
+        0 -> 2 to 0
+        1 -> 2 to 2
+        2 -> 3 to 1
+        else -> 1 to 1
+    }
     fun movePlayer(direction: String) {
         var nextX = playerX
         var nextY = playerY
@@ -312,6 +327,7 @@ private fun GameScreen(
                         repeat(5) { x ->
                             val isPlayer = playerX == x && playerY == y
                             val isTarget = target == (x to y)
+                            val isGift = !giftFound && giftCell == (x to y)
                             Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(9.dp))
                                 .background(if (isPlayer) Color(0xFF286080) else Color(0xFF18344D)),
                                 contentAlignment = Alignment.Center) {
@@ -323,6 +339,7 @@ private fun GameScreen(
                                         else -> "🎅"
                                     }
                                     isTarget -> "✨"
+                                    isGift -> "🎁"
                                     else -> scenery[(x * 3 + y + stageIndex) % scenery.size]
                                 }, fontSize = 20.sp)
                             }
@@ -366,7 +383,9 @@ private fun GameScreen(
         }
         Text("Шагов по локации: $steps (нужно 3)", color = Color(0xFF9FB7CC), fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
-        BigButton(if (flakes < 3) "🔍 ИСКАТЬ СНЕЖИНКУ ЗДЕСЬ" else "🧩 ОТВЕТИТЬ НА ЗАГАДКУ", { onSearch(target == (playerX to playerY)) })
+        BigButton(if (flakes < 3) "🔍 ИСКАТЬ ЗДЕСЬ" else "🧩 ОТВЕТИТЬ НА ЗАГАДКУ", {
+            onSearch(target == (playerX to playerY), !giftFound && giftCell == (playerX to playerY))
+        })
         Spacer(Modifier.height(10.dp))
         Text(message, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF17364D)).padding(12.dp),
             color = Ice, textAlign = TextAlign.Center, fontSize = 13.sp)
