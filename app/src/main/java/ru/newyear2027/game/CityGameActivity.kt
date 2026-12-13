@@ -25,6 +25,9 @@ class CityGameActivity : Activity() {
     private var cash = 250
     private var missionStage = 0
     private var wanted = 0
+    private var health = 100
+    private var sideMissionStage = 0
+    private val prefs by lazy { getSharedPreferences("last_district_save", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,6 +37,12 @@ class CityGameActivity : Activity() {
             or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
             or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+
+        cash = prefs.getInt("cash", 250)
+        missionStage = prefs.getInt("missionStage", 0)
+        wanted = prefs.getInt("wanted", 0)
+        health = prefs.getInt("health", 100)
+        sideMissionStage = prefs.getInt("sideMissionStage", 0)
 
         val root = FrameLayout(this)
         game = CitySurface(this)
@@ -62,6 +71,10 @@ class CityGameActivity : Activity() {
         root.addView(camera, FrameLayout.LayoutParams(112, 54, Gravity.TOP or Gravity.END).apply { setMargins(0, 20, 22, 0) })
         camera.setOnClickListener { game.toggleCamera() }
 
+        val phone = makeButton("ТЕЛЕФОН", 52)
+        root.addView(phone, FrameLayout.LayoutParams(112, 54, Gravity.TOP or Gravity.END).apply { setMargins(0, 84, 22, 0) })
+        phone.setOnClickListener { showPhone() }
+
         val pause = makeButton("Ⅱ", 54)
         root.addView(pause, FrameLayout.LayoutParams(62, 54, Gravity.TOP or Gravity.END).apply { setMargins(0, 20, 146, 0) })
         pause.setOnClickListener { game.togglePause(); hud.text = if (game.paused) "ПАУЗА  •  нажми Ⅱ чтобы продолжить" else statusText() }
@@ -77,37 +90,53 @@ class CityGameActivity : Activity() {
     }
 
     private fun performAction() {
+        if (game.nearWorkshop()) {
+            if (health >= 100) hud.text = "АВТОСЕРВИС: Владимир полностью здоров."
+            else if (cash >= 150) { cash -= 150; health = 100; saveProgress(); hud.text = "ЛЕЧЕНИЕ ЗАВЕРШЕНО  •  -$150" }
+            else hud.text = "НЕДОСТАТОЧНО ДЕНЕГ. Лечение стоит $150."
+            return
+        }
+        if (missionStage >= 4 && sideMissionStage == 0 && game.nearContact()) {
+            sideMissionStage = 1; game.setSideMissionStage(1); saveProgress()
+            hud.text = "СВЯЗНОЙ: «Передай конверт человеку у старого моста. Не задавай вопросов»."
+            return
+        }
+        if (sideMissionStage == 1 && game.nearMessageDrop()) {
+            sideMissionStage = 2; cash += 400; game.setSideMissionStage(2); saveProgress()
+            hud.text = "ПОБОЧНОЕ ЗАДАНИЕ ВЫПОЛНЕНО  •  +$400"
+            return
+        }
         val nearCar = game.nearCar()
         if (nearCar) {
             driving = !driving
             game.setDriving(driving)
             action.text = if (driving) "ВЫЙТИ" else "СЕСТЬ"
-            hud.text = statusText()
+            hud.text = statusText(); saveProgress()
             return
         }
         if (missionStage == 0 && game.nearGarage()) {
             missionStage = 1; cash += 500
             game.setMissionStage(missionStage)
             hud.text = "ВЛАДИМИР ЧЕПРАСОВ  •  +$500\nГЛАВА 1: ВОЗВРАЩЕНИЕ\nМеханик рассказал о человеке по кличке Грач. Найди его у старого двора."
-            return
+            saveProgress(); return
         }
         if (missionStage == 1 && game.nearRival()) {
             missionStage = 2
             game.setMissionStage(missionStage)
             hud.text = "ГРАЧ: «Чепрасов? Думал, ты больше не вернёшься».\nОн оставил адрес и исчез. Забери пакет у заброшенного склада."
-            return
+            saveProgress(); return
         }
         if (missionStage == 2 && game.nearDrop()) {
             missionStage = 3; wanted = 1
             game.setMissionStage(missionStage); game.setWanted(wanted)
             hud.text = "ТРЕВОГА! ПОЛИЦИЯ ИЩЕТ ВЛАДИМИРА\nУходи от преследования и доберись до безопасного гаража."
-            return
+            saveProgress(); return
         }
         if (missionStage == 3 && game.nearSafeHouse()) {
             missionStage = 4; cash += 1000; wanted = 0
             game.setMissionStage(missionStage); game.setWanted(0)
             hud.text = "ПОГОНЯ ОКОНЧЕНА  •  +$1000\nВладимир скрылся. На фотографии — человек, которого давно считали пропавшим."
-            return
+            saveProgress(); return
         }
         hud.text = if (driving) "Нажми ВЫЙТИ, чтобы покинуть машину" else when(missionStage) {
             0 -> "Подойди к синему маркеру автомастерской"
@@ -126,7 +155,26 @@ class CityGameActivity : Activity() {
         else -> "РАЙОН ОТКРЫТ: свободное исследование"
     }
 
-    override fun onPause() { super.onPause(); if (::game.isInitialized) game.onPause() }
+    private fun saveProgress() {
+        prefs.edit().putInt("cash", cash).putInt("missionStage", missionStage)
+            .putInt("wanted", wanted).putInt("health", health)
+            .putInt("sideMissionStage", sideMissionStage).apply()
+    }
+
+    private fun showPhone() {
+        val objective = when {
+            missionStage < 4 -> statusText().substringAfter("\\n")
+            sideMissionStage == 0 -> "Найди связного в восточной части района."
+            sideMissionStage == 1 -> "Передай конверт у старого моста."
+            else -> "Все задания завершены. Район открыт."
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("ТЕЛЕФОН ВЛАДИМИРА")
+            .setMessage("ДЕНЬГИ: $cash\\nЗДОРОВЬЕ: $health%\\nРОЗЫСК: $wanted\\n\\nТЕКУЩАЯ ЦЕЛЬ\\n$objective\\n\\nПрогресс сохраняется автоматически.")
+            .setPositiveButton("ЗАКРЫТЬ", null).show()
+    }
+
+    override fun onPause() { saveProgress(); super.onPause(); if (::game.isInitialized) game.onPause() }
     override fun onResume() { super.onResume(); if (::game.isInitialized) game.onResume() }
 }
 
@@ -180,6 +228,10 @@ private class CitySurface(context: Context) : GLSurfaceView(context) {
     fun nearRival() = scene.distanceToRival() < 3.4f
     fun nearDrop() = scene.distanceToDrop() < 3.4f
     fun nearSafeHouse() = scene.distanceToSafeHouse() < 4.0f
+    fun nearWorkshop() = scene.distanceToWorkshop() < 4.0f
+    fun nearContact() = scene.distanceToContact() < 3.8f
+    fun nearMessageDrop() = scene.distanceToMessageDrop() < 4.0f
+    fun setSideMissionStage(v: Int) { scene.sideMissionStage = v }
     fun setWanted(v: Int) { scene.wantedLevel = v }
     fun setMissionStage(v: Int) { scene.missionStage = v }
     fun toggleCamera() { scene.cameraFar = !scene.cameraFar }
@@ -192,6 +244,7 @@ private class CityRenderer : GLSurfaceView.Renderer {
     @Volatile var paused = false; @Volatile var cameraFar = false
     @Volatile var missionStage = 0
     @Volatile var wantedLevel = 0
+    @Volatile var sideMissionStage = 0
     private var px = 0f; private var pz = 7f; private var yaw = 0f
     private var carX = 3.2f; private var carZ = -5.2f
     private var program = 0; private var aPos = 0; private var uMvp = 0; private var uColor = 0
@@ -261,6 +314,19 @@ private class CityRenderer : GLSurfaceView.Renderer {
             drawBox(-22f,0.08f,22f,3.2f,0.16f,3.2f,0.08f,0.75f,0.42f)
             drawBox(-22f,1.0f,22f,0.18f,2.0f,0.18f,0.08f,1f,0.4f)
         }
+        // Автосервис: точка восстановления здоровья
+        drawBox(-14f,0.08f,-18f,3.0f,0.16f,3.0f,0.12f,0.62f,0.72f)
+        drawBox(-14f,1.0f,-18f,2.0f,1.8f,2.0f,0.22f,0.27f,0.30f)
+        drawBox(-14f,2.0f,-18f,1.2f,0.18f,2.1f,0.9f,0.48f,0.12f)
+        if (missionStage >= 4 && sideMissionStage == 0) {
+            drawBox(-12f,0.08f,18f,2.5f,0.16f,2.5f,0.75f,0.45f,0.08f)
+            drawBox(-12f,1.0f,18f,0.48f,1.4f,0.42f,0.18f,0.20f,0.22f)
+            drawBox(-12f,1.82f,18f,0.40f,0.42f,0.40f,0.62f,0.45f,0.34f)
+        }
+        if (sideMissionStage == 1) {
+            drawBox(24f,0.08f,-20f,2.8f,0.16f,2.8f,0.08f,0.72f,0.38f)
+            drawBox(24f,1.0f,-20f,0.18f,2.0f,0.18f,0.08f,1f,0.45f)
+        }
         for (i in 0..3) {
             val tx=-24f+i*15f; val tz=sin(tick*0.35f+i)*18f
             drawBox(tx,0.48f,tz,1.65f,0.58f,2.6f,0.18f+i*0.12f,0.25f,0.34f)
@@ -309,6 +375,9 @@ private class CityRenderer : GLSurfaceView.Renderer {
     fun distanceToRival()=hypot((px-10f).toDouble(),(pz+9f).toDouble()).toFloat()
     fun distanceToDrop()=hypot((px-15f).toDouble(),(pz-12f).toDouble()).toFloat()
     fun distanceToSafeHouse()=hypot((px+22f).toDouble(),(pz-22f).toDouble()).toFloat()
+    fun distanceToWorkshop()=hypot((px+14f).toDouble(),(pz+18f).toDouble()).toFloat()
+    fun distanceToContact()=hypot((px+12f).toDouble(),(pz-18f).toDouble()).toFloat()
+    fun distanceToMessageDrop()=hypot((px-24f).toDouble(),(pz+20f).toDouble()).toFloat()
     private fun drawBox(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,r:Float,g:Float,b:Float) {
         Matrix.setIdentityM(model,0); Matrix.translateM(model,0,x,y,z); Matrix.scaleM(model,0,sx,sy,sz)
         Matrix.multiplyMM(mvp,0,vp,0,model,0)
