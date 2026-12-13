@@ -710,8 +710,6 @@ private fun EvgeshaScreen(
 }
 
 @Composable
-
-@Composable
 private fun NatahaScreen(
     progress: Int, hearts: Int, done: Boolean, message: String,
     onAnswer: (Boolean) -> Unit, onRestart: () -> Unit, onBack: () -> Unit
@@ -766,6 +764,7 @@ private fun NatahaScreen(
     }
 }
 
+@Composable
 private fun FinalScreen(digits: String, hero: String, coins: Int, onReplay: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("🎆", fontSize = 76.sp)
