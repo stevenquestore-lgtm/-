@@ -50,7 +50,7 @@ private val Panel = Color(0xFF10243A)
 private val Gold = Color(0xFFFFD166)
 private val Ice = Color(0xFF8DE4F2)
 private val Snow = Color(0xFFF3FAFF)
-private const val APP_VERSION = "1.8"
+private const val APP_VERSION = "1.9"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,10 +114,23 @@ private fun NewYearGame() {
     var natahaHearts by rememberSaveable { mutableIntStateOf(prefs.getInt("natahaHearts", 3).coerceIn(0, 3)) }
     var natahaDone by rememberSaveable { mutableStateOf(prefs.getBoolean("natahaDone", false)) }
     var auroraDone by rememberSaveable { mutableStateOf(prefs.getBoolean("auroraDone", false)) }
+    var cometProgress by rememberSaveable { mutableIntStateOf(prefs.getInt("cometProgress", 0).coerceIn(0, 5)) }
+    var cometHearts by rememberSaveable { mutableIntStateOf(prefs.getInt("cometHearts", 3).coerceIn(0, 3)) }
+    var cometDone by rememberSaveable { mutableStateOf(prefs.getBoolean("cometDone", false)) }
+    var cometMessage by rememberSaveable { mutableStateOf("Полярная комета раскололась на пять искр. Выбери безопасный путь и собери их!") }
     var natahaMessage by rememberSaveable { mutableStateOf("Натаха охраняет праздничный бар безалкогольных коктейлей. Ответь на 8 вопросов, чтобы пройти!") }
     LaunchedEffect(musicOn) { prefs.edit().putBoolean("musicOn", musicOn).apply() }
-    val musicTrack = remember { createWinterMusicTrack() }
-    LaunchedEffect(musicOn) {
+    val musicTheme = when (screen) {
+        "game", "sideQuest", "stageComplete" -> stageIndex
+        "boss" -> 4
+        "evgesha" -> 5
+        "nataha" -> 6
+        "aurora" -> 7
+        "comet" -> 8
+        else -> 9
+    }
+    val musicTrack = remember(musicTheme) { createMissionMusicTrack(musicTheme) }
+    LaunchedEffect(musicOn, musicTrack) {
         if (musicOn) {
             if (musicTrack.playState != AudioTrack.PLAYSTATE_PLAYING) musicTrack.play()
         } else if (musicTrack.playState == AudioTrack.PLAYSTATE_PLAYING) musicTrack.pause()
@@ -130,7 +143,7 @@ private fun NewYearGame() {
     val updateScope = rememberCoroutineScope()
     var playerX by rememberSaveable { mutableIntStateOf(prefs.getInt("playerX", 2).coerceIn(0, 4)) }
     var playerY by rememberSaveable { mutableIntStateOf(prefs.getInt("playerY", 1).coerceIn(0, 2)) }
-    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, heroHealth, gifts, giftFound, sideQuestDone, playerX, playerY, evgeshaProgress, evgeshaHearts, evgeshaDone, natahaProgress, natahaHearts, natahaDone, auroraDone) {
+    LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, heroHealth, gifts, giftFound, sideQuestDone, playerX, playerY, evgeshaProgress, evgeshaHearts, evgeshaDone, natahaProgress, natahaHearts, natahaDone, auroraDone, cometProgress, cometHearts, cometDone) {
         prefs.edit()
             .putString("screen", screen).putString("hero", hero)
             .putInt("stageIndex", stageIndex).putInt("steps", steps)
@@ -142,7 +155,9 @@ private fun NewYearGame() {
             .putInt("playerY", playerY).putInt("evgeshaProgress", evgeshaProgress)
             .putInt("evgeshaHearts", evgeshaHearts).putBoolean("evgeshaDone", evgeshaDone)
             .putInt("natahaProgress", natahaProgress).putInt("natahaHearts", natahaHearts).putBoolean("natahaDone", natahaDone)
-            .putBoolean("auroraDone", auroraDone).apply()
+            .putBoolean("auroraDone", auroraDone)
+            .putInt("cometProgress", cometProgress).putInt("cometHearts", cometHearts)
+            .putBoolean("cometDone", cometDone).apply()
     }
     val stage = stages[stageIndex]
     val gradient = Brush.verticalGradient(listOf(Color(0xFF12395A), Night, Color(0xFF030B15)))
@@ -172,6 +187,7 @@ private fun NewYearGame() {
                         evgeshaProgress = evgeshaProgress, evgeshaDone = evgeshaDone, onMiniBoss = { screen = "evgesha" },
                         natahaProgress = natahaProgress, natahaDone = natahaDone, onNataha = { screen = "nataha" },
                         auroraDone = auroraDone, onAurora = { screen = "aurora" },
+                        cometProgress = cometProgress, cometDone = cometDone, onComet = { screen = "comet" },
                         onStart = {
                             stageIndex = 0; steps = 0; flakes = 0; digits = ""
                             coins = 0; completed = false; puzzleOpen = false; bossHealth = 3; heroHealth = 3
@@ -222,6 +238,27 @@ private fun NewYearGame() {
                             evgeshaProgress = 0; evgeshaHearts = 3; evgeshaDone = false
                             evgeshaMessage = "Начинаем испытание заново. Реши 10 примеров!"
                         },
+                        onBack = { screen = "menu" }
+                    )
+                    "comet" -> CometChaseScreen(
+                        progress = cometProgress, hearts = cometHearts, done = cometDone, message = cometMessage,
+                        onChoose = { correct ->
+                            if (correct) {
+                                if (cometProgress < 5) { cometProgress += 1; coins += 25 }
+                                if (cometProgress >= 5) {
+                                    if (!cometDone) coins += 250
+                                    cometDone = true
+                                    cometMessage = "Полярная комета собрана! Ты спас сияние и получил награду! +250 монет 🌠"
+                                } else cometMessage = "Верный маршрут! +25 монет. Комета оставила следующую искру впереди."
+                            } else {
+                                cometHearts = (cometHearts - 1).coerceAtLeast(0)
+                                if (cometHearts == 0) {
+                                    cometHearts = 3
+                                    cometMessage = "Ледяной вихрь отбросил тебя к последнему маяку. Сердца восстановлены — попробуй снова!"
+                                } else cometMessage = "Ловушка! Осталось сердец: $cometHearts. Ищи другой путь."
+                            }
+                        },
+                        onRestart = { cometProgress = 0; cometHearts = 3; cometMessage = "Новый забег! Найди пять искр Полярной кометы." },
                         onBack = { screen = "menu" }
                     )
                     "aurora" -> AuroraMemoryScreen(
@@ -387,7 +424,7 @@ private fun WelcomeSurveyScreen(plan: String, wish: String, onPlan: (String) -> 
 }
 @Composable
 private fun MenuScreen(
-    newYearPlan: String, newYearWish: String, evgeshaProgress: Int, evgeshaDone: Boolean, onMiniBoss: () -> Unit, natahaProgress: Int, natahaDone: Boolean, onNataha: () -> Unit, auroraDone: Boolean, onAurora: () -> Unit, onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
+    newYearPlan: String, newYearWish: String, evgeshaProgress: Int, evgeshaDone: Boolean, onMiniBoss: () -> Unit, natahaProgress: Int, natahaDone: Boolean, onNataha: () -> Unit, auroraDone: Boolean, onAurora: () -> Unit, cometProgress: Int, cometDone: Boolean, onComet: () -> Unit, onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
     updateStatus: String, updateBusy: Boolean, musicOn: Boolean, onToggleMusic: () -> Unit, onCheckUpdates: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -418,6 +455,10 @@ private fun MenuScreen(
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onAurora, modifier = Modifier.fillMaxWidth().height(54.dp)) {
             Text(if (auroraDone) "🌌 ПОЛЯРНАЯ ПАМЯТЬ • СЫГРАТЬ ЕЩЁ" else "🌌 ТАЙНА СЕВЕРНОГО СИЯНИЯ • +200 МОНЕТ")
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onComet, modifier = Modifier.fillMaxWidth().height(58.dp)) {
+            Text(if (cometDone) "🌠 ПОЛЯРНАЯ КОМЕТА • ПОВТОРИТЬ ЗАБЕГ" else "🌠 ПОГОНЯ ЗА ПОЛЯРНОЙ КОМЕТОЙ • $cometProgress/5")
         }
         if (hasProgress) {
             Spacer(Modifier.height(10.dp))
@@ -778,6 +819,70 @@ private fun NatahaScreen(
 }
 
 
+
+@Composable
+private fun CometChaseScreen(
+    progress: Int, hearts: Int, done: Boolean, message: String,
+    onChoose: (Boolean) -> Unit, onRestart: () -> Unit, onBack: () -> Unit
+) {
+    val routes = listOf(
+        listOf("🌉 Ледяной мост", "🌨️ Снежный тоннель"),
+        listOf("🧊 Кристальная тропа", "🌲 Лесной обход"),
+        listOf("✨ Светящийся склон", "🕳️ Тёмная пещера"),
+        listOf("🎄 Дорога огней", "🌬️ Ветровой перевал"),
+        listOf("🌌 Радужный портал", "❄️ Замёрзшее озеро")
+    )
+    val safeChoices = listOf(0, 1, 0, 1, 0)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("🌠 ПОГОНЯ ЗА ПОЛЯРНОЙ КОМЕТОЙ", color = Gold, fontSize = 21.sp,
+            fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+        Text("ЭКСТРЕННАЯ МИССИЯ • 5 ИСКР", color = Ice, fontSize = 12.sp,
+            fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(12.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("🌌", fontSize = 72.sp)
+                Text("Комета падает за ледяные горы! Собери пять её осколков, выбирая верные маршруты. У тебя три сердца.",
+                    color = Snow, textAlign = TextAlign.Center, lineHeight = 22.sp)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("ИСКРЫ: $progress/5", color = Gold, fontWeight = FontWeight.Bold)
+                    Text("❤️ $hearts", color = Color(0xFFFF8293), fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    repeat(5) { index ->
+                        Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(8.dp))
+                            .background(if (index < progress) Gold else Color(0xFF29465D)))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(message, color = Ice, textAlign = TextAlign.Center, fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        if (progress >= 5) {
+            Text("🏆 КОМЕТА СПАСЕНА!", color = Gold, fontSize = 25.sp,
+                fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+            Text(if (done) "Ты снова прошёл погоню! Бонус за первую победу уже получен."
+                else "Все пять искр снова сияют! +250 монет за спасение Полярной кометы.",
+                color = Snow, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            BigButton("🔁 НОВЫЙ ЗАБЕГ", onRestart)
+        } else {
+            Text("ВЫБЕРИ МАРШРУТ ${progress + 1}", color = Gold, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            routes[progress].forEachIndexed { index, route ->
+                BigButton(route) { onChoose(index == safeChoices[progress]) }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+            Text("← В ГЛАВНОЕ МЕНЮ")
+        }
+    }
+}
+
 @Composable
 private fun AuroraMemoryScreen(
     rewardClaimed: Boolean,
@@ -925,22 +1030,32 @@ private fun FeatureChip(label: String) {
 }
 
 
-private fun createWinterMusicTrack(): AudioTrack {
+
+private fun createMissionMusicTrack(theme: Int): AudioTrack {
     val sampleRate = 22050
-    val notes = doubleArrayOf(659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 523.25, 587.33,
-        659.25, 783.99, 987.77, 880.0, 783.99, 659.25, 587.33, 523.25,
-        587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 493.88, 523.25,
-        587.33, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 523.25,
-        523.25, 659.25, 783.99, 1046.50, 987.77, 880.0, 783.99, 659.25,
-        587.33, 698.46, 880.0, 1046.50, 880.0, 783.99, 698.46, 587.33,
-        659.25, 783.99, 987.77, 1174.66, 1046.50, 987.77, 880.0, 783.99)
-    val noteSamples = sampleRate / 3
+    val melodies = listOf(
+        doubleArrayOf(659.25,783.99,880.0,1046.50,987.77,880.0,783.99,659.25,587.33,659.25,783.99,880.0,783.99,659.25,587.33,523.25,659.25,783.99,987.77,1046.50,987.77,880.0,783.99,659.25),
+        doubleArrayOf(523.25,622.25,698.46,783.99,698.46,622.25,523.25,466.16,523.25,587.33,698.46,783.99,880.0,783.99,698.46,622.25,587.33,523.25,466.16,523.25,622.25,698.46,622.25,523.25),
+        doubleArrayOf(587.33,698.46,783.99,880.0,783.99,698.46,659.25,587.33,523.25,587.33,659.25,783.99,880.0,987.77,880.0,783.99,698.46,783.99,880.0,1046.50,987.77,880.0,783.99,698.46),
+        doubleArrayOf(392.0,523.25,659.25,783.99,698.46,659.25,523.25,392.0,440.0,587.33,698.46,880.0,783.99,698.46,587.33,440.0,523.25,659.25,783.99,987.77,880.0,783.99,659.25,523.25),
+        doubleArrayOf(220.0,261.63,329.63,392.0,349.23,329.63,261.63,220.0,246.94,293.66,369.99,440.0,392.0,369.99,293.66,246.94,261.63,329.63,392.0,493.88,440.0,392.0,329.63,261.63),
+        doubleArrayOf(659.25,659.25,783.99,659.25,880.0,783.99,587.33,587.33,698.46,587.33,783.99,698.46,523.25,659.25,783.99,880.0,783.99,659.25,587.33,523.25,659.25,783.99,659.25,523.25),
+        doubleArrayOf(523.25,659.25,783.99,698.46,659.25,523.25,587.33,698.46,880.0,783.99,698.46,587.33,523.25,659.25,783.99,987.77,880.0,783.99,698.46,659.25,587.33,523.25,659.25,783.99),
+        doubleArrayOf(783.99,987.77,1174.66,1046.50,987.77,880.0,783.99,698.46,659.25,783.99,987.77,1046.50,1174.66,1318.51,1174.66,1046.50,987.77,880.0,783.99,880.0,987.77,1174.66,1046.50,987.77),
+        doubleArrayOf(523.25,659.25,783.99,987.77,1046.50,987.77,880.0,783.99,659.25,783.99,987.77,1174.66,1318.51,1174.66,1046.50,987.77,783.99,880.0,987.77,1174.66,1318.51,1567.98,1318.51,1174.66),
+        doubleArrayOf(523.25,659.25,783.99,880.0,783.99,659.25,587.33,523.25,587.33,698.46,880.0,987.77,880.0,783.99,698.46,587.33,659.25,783.99,987.77,1046.50,987.77,880.0,783.99,659.25)
+    )
+    val notes = melodies[theme.coerceIn(0, melodies.lastIndex)]
+    val noteSamples = sampleRate / if (theme == 8) 5 else 3
     val pcm = ShortArray(notes.size * noteSamples)
     notes.forEachIndexed { index, frequency ->
         for (i in 0 until noteSamples) {
-            val envelope = minOf(1.0, i / 350.0, (noteSamples - i) / 900.0).coerceAtLeast(0.0)
-            val wave = sin(2.0 * PI * frequency * i / sampleRate) * envelope
-            pcm[index * noteSamples + i] = (wave * 5000).toInt().toShort()
+            val envelope = minOf(1.0, i / 300.0, (noteSamples - i) / 850.0).coerceAtLeast(0.0)
+            val t = i.toDouble() / sampleRate
+            val wave = (sin(2.0 * PI * frequency * t) * 0.72 +
+                sin(2.0 * PI * (frequency / 2.0) * t) * 0.22 +
+                sin(2.0 * PI * (frequency * 2.0) * t) * 0.08) * envelope
+            pcm[index * noteSamples + i] = (wave * 4600).toInt().toShort()
         }
     }
     val track = AudioTrack.Builder()
