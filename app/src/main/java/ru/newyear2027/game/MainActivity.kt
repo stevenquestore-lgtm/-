@@ -49,7 +49,7 @@ private val Panel = Color(0xFF10243A)
 private val Gold = Color(0xFFFFD166)
 private val Ice = Color(0xFF8DE4F2)
 private val Snow = Color(0xFFF3FAFF)
-private const val APP_VERSION = "1.4"
+private const val APP_VERSION = "1.5"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,7 +87,9 @@ private val stages = listOf(
 private fun NewYearGame() {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("newyear2027_progress", android.content.Context.MODE_PRIVATE) }
-    var screen by rememberSaveable { mutableStateOf(prefs.getString("screen", "menu") ?: "menu") }
+    var screen by rememberSaveable { mutableStateOf(prefs.getString("screen", if (prefs.getBoolean("welcomeSurveyDone", false)) "menu" else "welcomeSurvey") ?: "welcomeSurvey") }
+    var newYearPlan by rememberSaveable { mutableStateOf(prefs.getString("newYearPlan", "С семьёй") ?: "С семьёй") }
+    var newYearWish by rememberSaveable { mutableStateOf(prefs.getString("newYearWish", "Счастья и здоровья") ?: "Счастья и здоровья") }
     var hero by rememberSaveable { mutableStateOf(prefs.getString("hero", "Дед Мороз") ?: "Дед Мороз") }
     var stageIndex by rememberSaveable { mutableIntStateOf(prefs.getInt("stageIndex", 0).coerceIn(0, stages.lastIndex)) }
     var steps by rememberSaveable { mutableIntStateOf(prefs.getInt("steps", 0)) }
@@ -143,7 +145,17 @@ private fun NewYearGame() {
                 Header(coins, digits, gifts)
                 Spacer(Modifier.height(18.dp))
                 when (screen) {
+                    "welcomeSurvey" -> WelcomeSurveyScreen(
+                        plan = newYearPlan, wish = newYearWish,
+                        onPlan = { newYearPlan = it }, onWish = { newYearWish = it },
+                        onFinish = {
+                            prefs.edit().putBoolean("welcomeSurveyDone", true)
+                                .putString("newYearPlan", newYearPlan).putString("newYearWish", newYearWish).apply()
+                            screen = "menu"
+                        }
+                    )
                     "menu" -> MenuScreen(
+                        newYearPlan = newYearPlan, newYearWish = newYearWish,
                         onStart = {
                             stageIndex = 0; steps = 0; flakes = 0; digits = ""
                             coins = 0; completed = false; puzzleOpen = false; bossHealth = 3; heroHealth = 3
@@ -278,8 +290,38 @@ private fun Header(coins: Int, digits: String, gifts: Int) {
 }
 
 @Composable
+private fun WelcomeSurveyScreen(plan: String, wish: String, onPlan: (String) -> Unit, onWish: (String) -> Unit, onFinish: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("🎄", fontSize = 78.sp)
+        Text("ПЕРЕД НАЧАЛОМ СКАЗКИ", color = Gold, fontSize = 23.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+        Text("Расскажи, каким ты хочешь видеть Новый год 2027. Ответы сохранятся в игре.", color = Ice, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(18.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Как ты хочешь встретить Новый год?", color = Snow, fontWeight = FontWeight.Bold)
+                listOf("С семьёй", "С друзьями", "Спокойно дома", "В путешествии", "В большой компании").forEach { option ->
+                    Row(Modifier.fillMaxWidth().clickable { onPlan(option) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = plan == option, onClick = { onPlan(option) })
+                        Text(option, color = Snow)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Что пожелаешь себе в новом году?", color = Snow, fontWeight = FontWeight.Bold)
+                listOf("Счастья и здоровья", "Любви и дружбы", "Удачи и денег", "Новых приключений", "Исполнения мечты").forEach { option ->
+                    Row(Modifier.fillMaxWidth().clickable { onWish(option) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = wish == option, onClick = { onWish(option) })
+                        Text(option, color = Snow)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        BigButton("❄️ СОЗДАТЬ МОЮ СКАЗКУ", onFinish)
+    }
+}
+@Composable
 private fun MenuScreen(
-    onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
+    newYearPlan: String, newYearWish: String, onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
     updateStatus: String, updateBusy: Boolean, musicOn: Boolean, onToggleMusic: () -> Unit, onCheckUpdates: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -313,6 +355,17 @@ private fun MenuScreen(
             Text(if (updateBusy) "ПРОВЕРЯЮ…" else "🔄 ПРОВЕРИТЬ ОБНОВЛЕНИЯ")
         }
         Text(updateStatus, color = Ice, fontSize = 11.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(14.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17344B)), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("ТВОЁ НОВОГОДНЕЕ НАСТРОЕНИЕ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Ты хочешь встретить праздник: $newYearPlan. Твоё пожелание: $newYearWish.", color = Snow, textAlign = TextAlign.Center, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("🎵 ПЕСЕНКА СНЕЖНОЙ НОЧИ", color = Ice, fontWeight = FontWeight.Bold)
+                Text("Снег кружится за окном,\nЗвёзды светят серебром.\nЗажигай огни скорей —\nСтанет мир ещё добрей!\n\nНовый год, скорее к нам,\nСчастье каждому домам!", color = Snow, textAlign = TextAlign.Center, lineHeight = 20.sp, fontSize = 13.sp)
+                Text("Слова песни отображаются как караоке под мелодию.", color = Ice, fontSize = 10.sp, textAlign = TextAlign.Center)
+            }
+        }
         Spacer(Modifier.height(22.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FeatureChip("🧩 Загадки"); FeatureChip("🎁 Секреты"); FeatureChip("❄️ 4 мира")
