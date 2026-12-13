@@ -147,7 +147,7 @@ private fun NewYearGame() {
                         onStart = {
                             stageIndex = 0; steps = 0; flakes = 0; digits = ""
                             coins = 0; completed = false; puzzleOpen = false; bossHealth = 3; heroHealth = 3
-                            gifts = 0; giftFound = false
+                            gifts = 0; giftFound = false; sideQuestDone = false
                             playerX = 2; playerY = 1
                             message = "Выбери героя и отправляйся спасать Новый год."
                             screen = "heroes"
@@ -249,7 +249,7 @@ private fun NewYearGame() {
                     "final" -> FinalScreen(digits, hero, coins, onReplay = {
                         screen = "menu"; stageIndex = 0; steps = 0; flakes = 0
                         digits = ""; coins = 0; completed = false; puzzleOpen = false; bossHealth = 3
-                        gifts = 0; giftFound = false
+                        gifts = 0; giftFound = false; sideQuestDone = false
                         playerX = 2; playerY = 1
                         message = "Начни новое приключение!"
                     })
