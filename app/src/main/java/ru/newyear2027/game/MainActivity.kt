@@ -274,7 +274,7 @@ private fun GameScreen(
     stage: Stage, hero: String, stageIndex: Int, steps: Int, flakes: Int, digits: String,
     message: String, puzzleOpen: Boolean, giftFound: Boolean, playerX: Int, playerY: Int,
     onPositionChange: (Int, Int) -> Unit, onMove: (String) -> Unit,
-    onSearch: (Boolean) -> Unit, onAnswer: (Int) -> Unit, onMenu: () -> Unit
+    onSearch: (Boolean, Boolean) -> Unit, onAnswer: (Int) -> Unit, onMenu: () -> Unit
 ) {
     val targetCells = when (stageIndex) {
         0 -> listOf(0 to 0, 4 to 1, 2 to 2)
