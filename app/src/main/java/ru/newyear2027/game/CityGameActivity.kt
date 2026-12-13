@@ -1,0 +1,237 @@
+package ru.newyear2027.game
+
+import android.app.Activity
+import android.os.Bundle
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
+import kotlin.math.*
+
+class CityGameActivity : Activity() {
+    private lateinit var game: CitySurface
+    private lateinit var hud: TextView
+    private lateinit var action: TextView
+    private var driving = false
+    private var cash = 250
+    private var missionDone = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+
+        val root = FrameLayout(this)
+        game = CitySurface(this)
+        root.addView(game, FrameLayout.LayoutParams(-1, -1))
+
+        hud = TextView(this).apply {
+            text = "ПОСЛЕДНИЙ РАЙОН  •  $250\nЗАДАНИЕ: доберись до автомастерской"
+            setTextColor(Color.WHITE); textSize = 14f; setPadding(22, 14, 22, 14)
+            setBackgroundColor(0xAA101820.toInt())
+        }
+        root.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(18, 18, 0, 0) })
+
+        val joystick = JoystickView(this) { x, y -> game.setMove(x, y) }
+        root.addView(joystick, FrameLayout.LayoutParams(190, 190, Gravity.BOTTOM or Gravity.START).apply { setMargins(26, 0, 0, 22) })
+
+        val run = makeButton("БЕГ", 68)
+        root.addView(run, FrameLayout.LayoutParams(86, 62, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, 210, 26) })
+        run.setOnTouchListener { _, e -> game.setRun(e.action != MotionEvent.ACTION_UP && e.action != MotionEvent.ACTION_CANCEL); true }
+
+        action = makeButton("ДЕЙСТВИЕ", 66)
+        root.addView(action, FrameLayout.LayoutParams(142, 66, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, 34, 30) })
+        action.setOnClickListener { performAction() }
+
+        val camera = makeButton("КАМЕРА", 52)
+        root.addView(camera, FrameLayout.LayoutParams(112, 54, Gravity.TOP or Gravity.END).apply { setMargins(0, 20, 22, 0) })
+        camera.setOnClickListener { game.toggleCamera() }
+
+        val pause = makeButton("Ⅱ", 54)
+        root.addView(pause, FrameLayout.LayoutParams(62, 54, Gravity.TOP or Gravity.END).apply { setMargins(0, 20, 146, 0) })
+        pause.setOnClickListener { game.togglePause(); hud.text = if (game.paused) "ПАУЗА  •  нажми Ⅱ чтобы продолжить" else statusText() }
+
+        setContentView(root)
+    }
+
+    private fun makeButton(label: String, size: Int) = TextView(this).apply {
+        text = label; textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+        setPadding(10, 8, 10, 8); background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(0xCC172633.toInt()); cornerRadius = 24f; setStroke(2, 0xFF72C9D4.toInt())
+        }
+    }
+
+    private fun performAction() {
+        val nearCar = game.nearCar()
+        if (nearCar) {
+            driving = !driving
+            game.setDriving(driving)
+            action.text = if (driving) "ВЫЙТИ" else "СЕСТЬ"
+            hud.text = statusText()
+            return
+        }
+        if (!missionDone && game.nearGarage()) {
+            missionDone = true; cash += 500
+            hud.text = "ЗАДАНИЕ ВЫПОЛНЕНО  •  +$500\nНовая цель: исследуй район"
+            game.setMissionComplete(true)
+            return
+        }
+        hud.text = if (driving) "Нажми ВЫЙТИ, чтобы покинуть машину" else "Подойди к машине или синему маркеру мастерской"
+    }
+
+    private fun statusText() = "ПОСЛЕДНИЙ РАЙОН  •  $$cash\n" + if (driving) "ЗА РУЛЁМ: исследуй улицы" else "ЗАДАНИЕ: доберись до автомастерской"
+
+    override fun onPause() { super.onPause(); if (::game.isInitialized) game.onPause() }
+    override fun onResume() { super.onResume(); if (::game.isInitialized) game.onResume() }
+}
+
+private class JoystickView(context: Context, val changed: (Float, Float) -> Unit) : View(context) {
+    private val p = Paint(3)
+    private var dx = 0f; private var dy = 0f
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f; val cy = height / 2f; val r = min(width, height) * .43f
+        p.color = 0x66334455; c.drawCircle(cx, cy, r, p)
+        p.color = 0xFF8BD5DC.toInt(); p.style = Paint.Style.STROKE; p.strokeWidth = 4f
+        c.drawCircle(cx, cy, r, p); p.style = Paint.Style.FILL
+        p.color = 0xCCB7E5E8.toInt(); c.drawCircle(cx + dx * r * .68f, cy + dy * r * .68f, r * .32f, p)
+    }
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val r = min(width, height) * .43f
+        when (e.action) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                dx = ((e.x - width / 2f) / r).coerceIn(-1f, 1f)
+                dy = ((e.y - height / 2f) / r).coerceIn(-1f, 1f)
+                changed(dx, dy); invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dx = 0f; dy = 0f; changed(0f, 0f); invalidate() }
+        }
+        return true
+    }
+}
+
+private class CitySurface(context: Context) : GLSurfaceView(context) {
+    private val scene = CityRenderer()
+    @Volatile var paused = false
+    init { setEGLContextClientVersion(2); setRenderer(scene); renderMode = RENDERMODE_CONTINUOUSLY }
+    fun setMove(x: Float, y: Float) { scene.moveX = x; scene.moveY = y }
+    fun setRun(v: Boolean) { scene.running = v }
+    fun setDriving(v: Boolean) { scene.driving = v }
+    fun nearCar() = scene.distanceToCar() < 2.8f
+    fun nearGarage() = scene.distanceToGarage() < 3.2f
+    fun setMissionComplete(v: Boolean) { scene.missionComplete = v }
+    fun toggleCamera() { scene.cameraFar = !scene.cameraFar }
+    fun togglePause() { paused = !paused; scene.paused = paused }
+}
+
+private class CityRenderer : GLSurfaceView.Renderer {
+    @Volatile var moveX = 0f; @Volatile var moveY = 0f
+    @Volatile var running = false; @Volatile var driving = false
+    @Volatile var paused = false; @Volatile var cameraFar = false
+    @Volatile var missionComplete = false
+    private var px = 0f; private var pz = 7f; private var yaw = 0f
+    private var carX = 3.2f; private var carZ = -5.2f
+    private var program = 0; private var aPos = 0; private var uMvp = 0; private var uColor = 0
+    private val projection = FloatArray(16); private val view = FloatArray(16)
+    private val vp = FloatArray(16); private val model = FloatArray(16); private val mvp = FloatArray(16)
+    private var width = 1; private var height = 1; private var tick = 0f
+    private val vertices = floatArrayOf(
+        -0.5f,-0.5f, 0.5f,  0.5f,-0.5f, 0.5f,  0.5f,0.5f,0.5f,  -0.5f,-0.5f,0.5f, 0.5f,0.5f,0.5f, -0.5f,0.5f,0.5f,
+        0.5f,-0.5f,-0.5f, -0.5f,-0.5f,-0.5f, -0.5f,0.5f,-0.5f, 0.5f,-0.5f,-0.5f, -0.5f,0.5f,-0.5f, 0.5f,0.5f,-0.5f,
+        -0.5f,-0.5f,-0.5f, -0.5f,-0.5f,0.5f, -0.5f,0.5f,0.5f, -0.5f,-0.5f,-0.5f, -0.5f,0.5f,0.5f, -0.5f,0.5f,-0.5f,
+        0.5f,-0.5f,0.5f, 0.5f,-0.5f,-0.5f, 0.5f,0.5f,-0.5f, 0.5f,-0.5f,0.5f, 0.5f,0.5f,-0.5f, 0.5f,0.5f,0.5f,
+        -0.5f,0.5f,0.5f, 0.5f,0.5f,0.5f, 0.5f,0.5f,-0.5f, -0.5f,0.5f,0.5f, 0.5f,0.5f,-0.5f, -0.5f,0.5f,-0.5f,
+        -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,-0.5f, 0.5f,-0.5f,0.5f, -0.5f,-0.5f,-0.5f, 0.5f,-0.5f,0.5f, -0.5f,-0.5f,0.5f
+    )
+    private val buffer = java.nio.ByteBuffer.allocateDirect(vertices.size * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer().apply { put(vertices); position(0) }
+
+    override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
+        GLES20.glClearColor(0.055f,0.09f,0.13f,1f); GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        val vs = "attribute vec3 aPosition; uniform mat4 uMVP; void main(){ gl_Position=uMVP*vec4(aPosition,1.0); }"
+        val fs = "precision mediump float; uniform vec4 uColor; void main(){ gl_FragColor=uColor; }"
+        val v = shader(GLES20.GL_VERTEX_SHADER, vs); val f = shader(GLES20.GL_FRAGMENT_SHADER, fs)
+        program = GLES20.glCreateProgram(); GLES20.glAttachShader(program,v); GLES20.glAttachShader(program,f); GLES20.glLinkProgram(program)
+        aPos = GLES20.glGetAttribLocation(program,"aPosition"); uMvp = GLES20.glGetUniformLocation(program,"uMVP"); uColor = GLES20.glGetUniformLocation(program,"uColor")
+    }
+    private fun shader(type:Int, src:String):Int { val s=GLES20.glCreateShader(type); GLES20.glShaderSource(s,src); GLES20.glCompileShader(s); return s }
+    override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, w:Int, h:Int) {
+        width=w; height=max(1,h); GLES20.glViewport(0,0,w,h); Matrix.perspectiveM(projection,0,58f,w.toFloat()/height,0.1f,140f)
+    }
+    override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        if (!paused) update()
+        val cx=if(cameraFar) 0f else -sin(yaw)*7.5f
+        val cz=if(cameraFar) 13f else 7.5f
+        Matrix.setLookAtM(view,0,px+cx,4.4f,pz+cz,px,1.0f,pz-1.0f,0f,1f,0f)
+        Matrix.multiplyMM(vp,0,projection,0,view,0)
+        drawBox(0f,-0.35f,0f,80f,0.5f,80f,0.16f,0.20f,0.22f)
+        // Roads and sidewalks
+        drawBox(0f,-0.08f,0f,9f,0.12f,90f,0.10f,0.12f,0.14f)
+        drawBox(0f,-0.07f,0f,90f,0.12f,8f,0.10f,0.12f,0.14f)
+        for (i in -4..4) { drawBox(0f,0.0f,i*8f,0.18f,0.025f,3.2f,0.75f,0.68f,0.42f); drawBox(i*8f,0.0f,0f,3.2f,0.025f,0.18f,0.75f,0.68f,0.42f) }
+        // City blocks
+        for (x in -3..3) for (z in -3..3) {
+            if (abs(x)<=0 && abs(z)<=0) continue
+            val bx=x*12f+if(x>0) 2f else -2f; val bz=z*12f+if(z>0) 2f else -2f
+            val h=5.5f+((x*x+z*z+abs(x*z))%5)*1.25f
+            val shade=0.18f+((x+z+8)%4)*0.035f
+            drawBox(bx,h/2f,bz,7.2f,h,7.2f,shade,shade+0.035f,shade+0.07f)
+            drawBox(bx,h+0.12f,bz,7.5f,0.24f,7.5f,0.22f,0.29f,0.34f)
+            for (wy in 1..(h/1.6f).toInt().coerceAtMost(5)) {
+                drawBox(bx-1.8f,wy*1.45f,bz-3.66f,0.85f,0.62f,0.06f,0.25f,0.66f,0.72f)
+                drawBox(bx+1.8f,wy*1.45f,bz-3.66f,0.85f,0.62f,0.06f,0.25f,0.66f,0.72f)
+            }
+        }
+        // Garage marker and mission beacon
+        drawBox(-5f,0.08f,-5f,2.4f,0.16f,2.4f,if(missionComplete)0.1f else 0.05f,if(missionComplete)0.7f else 0.55f,0.85f)
+        if (!missionComplete) drawBox(-5f,1.3f,-5f,0.18f,2.4f,0.18f,0.05f,0.85f,1f)
+        // parked vehicle
+        drawBox(carX,0.62f,carZ,2.0f,0.75f,3.5f,0.55f,0.12f,0.10f)
+        drawBox(carX,1.18f,carZ-0.25f,1.65f,0.55f,1.75f,0.15f,0.24f,0.29f)
+        for (wx in listOf(-0.88f,0.88f)) for (wz in listOf(-1.1f,1.1f)) drawBox(carX+wx,0.28f,carZ+wz,0.42f,0.5f,0.55f,0.025f,0.03f,0.035f)
+        // player or driver
+        val bob=if(running || driving) sin(tick*10f)*0.06f else 0f
+        if (!driving) {
+            drawBox(px,0.95f+bob,pz,0.62f,1.05f,0.38f,0.12f,0.34f,0.62f)
+            drawBox(px,1.72f+bob,pz,0.48f,0.48f,0.44f,0.72f,0.52f,0.39f)
+            val legSwing=if(abs(moveX)+abs(moveY)>0.1f) sin(tick*10f)*0.22f else 0f
+            drawBox(px-0.18f,0.32f,pz+legSwing,0.19f,0.65f,0.22f,0.07f,0.09f,0.13f)
+            drawBox(px+0.18f,0.32f,pz-legSwing,0.19f,0.65f,0.22f,0.07f,0.09f,0.13f)
+        } else {
+            drawBox(px,0.82f,pz,0.5f,0.5f,0.55f,0.72f,0.52f,0.39f)
+        }
+        tick += 0.016f
+    }
+    private fun update() {
+        if (abs(moveX)+abs(moveY)>0.08f) {
+            val speed=if(driving)0.16f else if(running)0.105f else 0.055f
+            val angle=atan2(moveX.toDouble(),(-moveY).toDouble()).toFloat()
+            yaw=angle
+            px += moveX*speed
+            pz += moveY*speed
+            px=px.coerceIn(-36f,36f); pz=pz.coerceIn(-36f,36f)
+            if(driving) { carX=px; carZ=pz }
+        }
+    }
+    fun distanceToCar()=hypot((px-carX).toDouble(),(pz-carZ).toDouble()).toFloat()
+    fun distanceToGarage()=hypot((px+5f).toDouble(),(pz+5f).toDouble()).toFloat()
+    private fun drawBox(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,r:Float,g:Float,b:Float) {
+        Matrix.setIdentityM(model,0); Matrix.translateM(model,0,x,y,z); Matrix.scaleM(model,0,sx,sy,sz)
+        Matrix.multiplyMM(mvp,0,vp,0,model,0)
+        GLES20.glUseProgram(program); GLES20.glUniformMatrix4fv(uMvp,1,false,mvp,0); GLES20.glUniform4f(uColor,r,g,b,1f)
+        GLES20.glEnableVertexAttribArray(aPos); GLES20.glVertexAttribPointer(aPos,3,GLES20.GL_FLOAT,false,0,buffer)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,36); GLES20.glDisableVertexAttribArray(aPos)
+    }
+}
