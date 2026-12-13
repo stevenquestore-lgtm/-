@@ -2,7 +2,7 @@
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
     <application
         android:allowBackup="true"
-        android:label="Последний район"
+        android:label="Чепрасов: Последний район"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true">
         <activity
