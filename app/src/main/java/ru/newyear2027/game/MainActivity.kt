@@ -208,7 +208,7 @@ private fun NewYearGame() {
                         message = "Новая локация ждёт! Найди три снежинки."
                         screen = "game"
                     })
-                    "boss" -> BossScreen(health = bossHealth, heroHealth = heroHealth, onHit = {
+                    "boss" -> BossScreen(health = bossHealth, heroHealth = heroHealth, message = message, onHit = {
                         if (bossHealth > 1) {
                             bossHealth -= 1; coins += 10
                             if (heroHealth > 1) {
@@ -475,7 +475,7 @@ private fun StageComplete(stageIndex: Int, digits: String, coins: Int, onNext: (
 }
 
 @Composable
-private fun BossScreen(health: Int, heroHealth: Int, onHit: () -> Unit) {
+private fun BossScreen(health: Int, heroHealth: Int, message: String, onHit: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("⚔️ ФИНАЛЬНОЕ СРАЖЕНИЕ", color = Gold, fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
@@ -500,6 +500,8 @@ private fun BossScreen(health: Int, heroHealth: Int, onHit: () -> Unit) {
         Text("💀 ЗДОРОВЬЕ БОССА: $health / 3", color = Gold, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
         Text("Каждый снежок ослабляет босса, но он отвечает атакой. У тебя три сердца!", color = Snow, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        Text(message, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF17364D)).padding(12.dp), color = Ice, textAlign = TextAlign.Center, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
         BigButton("❄️ АТАКОВАТЬ ВОЛШЕБНЫМ СНЕЖКОМ", onHit)
     }
@@ -510,7 +512,7 @@ private fun FinalScreen(digits: String, hero: String, coins: Int, onReplay: () -
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("🎆", fontSize = 76.sp)
         Text("ТЫ СПАС НОВЫЙ ГОД!", color = Gold, fontSize = 27.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-        Text("Морозный колдун побеждён. Волшебные часы снова идут!", color = Snow, fontSize = 15.sp, textAlign = TextAlign.Center)
+        Text("Владимир Чепрасов побеждён! Волшебные часы снова идут!", color = Snow, fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(22.dp))
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF245C70), Color(0xFF42294D))))
