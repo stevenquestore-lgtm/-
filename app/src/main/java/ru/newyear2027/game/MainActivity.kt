@@ -1,6 +1,19 @@
 package ru.newyear2027.game
 
 import android.os.Bundle
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.clickable
 import androidx.activity.ComponentActivity
@@ -30,6 +43,7 @@ private val Panel = Color(0xFF10243A)
 private val Gold = Color(0xFFFFD166)
 private val Ice = Color(0xFF8DE4F2)
 private val Snow = Color(0xFFF3FAFF)
+private const val APP_VERSION = "1.2"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,6 +94,9 @@ private fun NewYearGame() {
     var bossHealth by rememberSaveable { mutableIntStateOf(prefs.getInt("bossHealth", 3).coerceIn(0, 3)) }
     var gifts by rememberSaveable { mutableIntStateOf(prefs.getInt("gifts", 0)) }
     var giftFound by rememberSaveable { mutableStateOf(prefs.getBoolean("giftFound", false)) }
+    var updateStatus by rememberSaveable { mutableStateOf("Установлена версия $APP_VERSION") }
+    var updateBusy by rememberSaveable { mutableStateOf(false) }
+    val updateScope = rememberCoroutineScope()
     var playerX by rememberSaveable { mutableIntStateOf(prefs.getInt("playerX", 2).coerceIn(0, 4)) }
     var playerY by rememberSaveable { mutableIntStateOf(prefs.getInt("playerY", 1).coerceIn(0, 2)) }
     LaunchedEffect(screen, hero, stageIndex, steps, flakes, digits, message, puzzleOpen, completed, coins, bossHealth, gifts, giftFound, playerX, playerY) {
@@ -117,7 +134,23 @@ private fun NewYearGame() {
                             screen = "heroes"
                         },
                         onContinue = { screen = if (completed) "final" else "game" },
-                        hasProgress = digits.isNotEmpty() || stageIndex > 0 || flakes > 0
+                        hasProgress = digits.isNotEmpty() || stageIndex > 0 || flakes > 0,
+                        updateStatus = updateStatus,
+                        updateBusy = updateBusy,
+                        onCheckUpdates = {
+                            if (!updateBusy) {
+                                updateScope.launch {
+                                    updateBusy = true
+                                    updateStatus = "Проверяю GitHub Releases…"
+                                    updateStatus = try {
+                                        checkForGameUpdate(context)
+                                    } catch (e: Exception) {
+                                        "Не удалось проверить обновления: ${e.message ?: "ошибка сети"}"
+                                    }
+                                    updateBusy = false
+                                }
+                            }
+                        }
                     )
                     "heroes" -> HeroScreen(hero, onSelect = { hero = it }, onBegin = {
                         screen = "game"; message = "$hero отправляется спасать Новый год!"
@@ -215,7 +248,10 @@ private fun Header(coins: Int, digits: String, gifts: Int) {
 }
 
 @Composable
-private fun MenuScreen(onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean) {
+private fun MenuScreen(
+    onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
+    updateStatus: String, updateBusy: Boolean, onCheckUpdates: () -> Unit
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF1D5875), Color(0xFF12213D), Color(0xFF5B283B))))
@@ -237,6 +273,12 @@ private fun MenuScreen(onStart: () -> Unit, onContinue: () -> Unit, hasProgress:
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("▶ ПРОДОЛЖИТЬ") }
         }
+        Spacer(Modifier.height(18.dp))
+        OutlinedButton(onClick = onCheckUpdates, enabled = !updateBusy,
+            modifier = Modifier.fillMaxWidth().height(50.dp)) {
+            Text(if (updateBusy) "ПРОВЕРЯЮ…" else "🔄 ПРОВЕРИТЬ ОБНОВЛЕНИЯ")
+        }
+        Text(updateStatus, color = Ice, fontSize = 11.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(22.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FeatureChip("🧩 Загадки"); FeatureChip("🎁 Секреты"); FeatureChip("❄️ 4 мира")
@@ -498,4 +540,70 @@ private fun MoveButton(label: String, onClick: () -> Unit) {
 private fun FeatureChip(label: String) {
     Text(label, Modifier.clip(CircleShape).background(Color(0xFF17364D))
         .padding(horizontal = 12.dp, vertical = 8.dp), color = Ice, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+}
+
+
+private suspend fun checkForGameUpdate(context: Context): String = withContext(Dispatchers.IO) {
+    val api = URL("https://api.github.com/repos/stevenquestore-lgtm/-/releases/latest")
+    val connection = (api.openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 15000
+        readTimeout = 20000
+        setRequestProperty("Accept", "application/vnd.github+json")
+        setRequestProperty("User-Agent", "NewYear2027-Android")
+    }
+    val release = try {
+        if (connection.responseCode !in 200..299) {
+            throw IllegalStateException("GitHub ответил кодом ${connection.responseCode}")
+        }
+        JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+    } finally {
+        connection.disconnect()
+    }
+
+    val tag = release.optString("tag_name").removePrefix("v")
+    if (tag.isBlank()) throw IllegalStateException("В релизе не указана версия")
+    if (tag == APP_VERSION) return@withContext "У тебя последняя версия — $APP_VERSION 🎄"
+    val assets = release.optJSONArray("assets") ?: throw IllegalStateException("В релизе нет APK")
+    var downloadUrl: String? = null
+    for (i in 0 until assets.length()) {
+        val asset = assets.getJSONObject(i)
+        if (asset.optString("name") == "app-release.apk") {
+            downloadUrl = asset.optString("browser_download_url")
+            break
+        }
+    }
+    val apkUrl = downloadUrl ?: throw IllegalStateException("В релизе не найден app-release.apk")
+    val apkFile = File(context.cacheDir, "newyear2027-update.apk")
+    val apkConnection = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 60000
+        setRequestProperty("User-Agent", "NewYear2027-Android")
+    }
+    try {
+        if (apkConnection.responseCode !in 200..299) throw IllegalStateException("Не удалось скачать APK")
+        apkConnection.inputStream.use { input -> apkFile.outputStream().use { output -> input.copyTo(output) } }
+    } finally {
+        apkConnection.disconnect()
+    }
+
+    withContext(Dispatchers.Main) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"))
+            settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(settingsIntent)
+            return@withContext "APK версии $tag скачан. Разреши установку для этого приложения, вернись в игру и нажми проверку ещё раз."
+        }
+        val uri = FileProvider.getUriForFile(context,
+            "${context.packageName}.fileprovider", apkFile)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(installIntent)
+    }
+    "Обновление $tag скачано. Открыл установщик Android."
 }
