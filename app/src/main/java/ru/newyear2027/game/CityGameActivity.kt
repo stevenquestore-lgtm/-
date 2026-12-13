@@ -39,7 +39,7 @@ class CityGameActivity : Activity() {
         root.addView(game, FrameLayout.LayoutParams(-1, -1))
 
         hud = TextView(this).apply {
-            text = "ПОСЛЕДНИЙ РАЙОН  •  $250\nЗАДАНИЕ: доберись до автомастерской"
+            text = "ВЛАДИМИР ЧЕПРАСОВ  •  $250\nПОСЛЕДНИЙ РАЙОН\nГлава 1: Вернуться домой. Найди автомастерскую."
             setTextColor(Color.WHITE); textSize = 14f; setPadding(22, 14, 22, 14)
             setBackgroundColor(0xAA101820.toInt())
         }
@@ -85,14 +85,14 @@ class CityGameActivity : Activity() {
         }
         if (!missionDone && game.nearGarage()) {
             missionDone = true; cash += 500
-            hud.text = "ЗАДАНИЕ ВЫПОЛНЕНО  •  +$500\nНовая цель: исследуй район"
+            hud.text = "ВЛАДИМИР ЧЕПРАСОВ  •  +$500\nГЛАВА 1 ПРОЙДЕНА\nМеханик узнал Владимира. Скоро появится новая зацепка."
             game.setMissionComplete(true)
             return
         }
         hud.text = if (driving) "Нажми ВЫЙТИ, чтобы покинуть машину" else "Подойди к машине или синему маркеру мастерской"
     }
 
-    private fun statusText() = "ПОСЛЕДНИЙ РАЙОН  •  $$cash\n" + if (driving) "ЗА РУЛЁМ: исследуй улицы" else "ЗАДАНИЕ: доберись до автомастерской"
+    private fun statusText() = "ВЛАДИМИР ЧЕПРАСОВ  •  $cash\n" + if (driving) "ЗА РУЛЁМ: исследуй район" else "ГЛАВА 1: найди автомастерскую"
 
     override fun onPause() { super.onPause(); if (::game.isInitialized) game.onPause() }
     override fun onResume() { super.onResume(); if (::game.isInitialized) game.onResume() }
@@ -204,8 +204,11 @@ private class CityRenderer : GLSurfaceView.Renderer {
         // player or driver
         val bob=if(running || driving) sin(tick*10f)*0.06f else 0f
         if (!driving) {
-            drawBox(px,0.95f+bob,pz,0.62f,1.05f,0.38f,0.12f,0.34f,0.62f)
-            drawBox(px,1.72f+bob,pz,0.48f,0.48f,0.44f,0.72f,0.52f,0.39f)
+            drawBox(px,0.92f+bob,pz,0.72f,1.22f,0.48f,0.10f,0.12f,0.16f) // long dark coat
+            drawBox(px,1.72f+bob,pz,0.48f,0.48f,0.44f,0.72f,0.52f,0.39f) // face
+            drawBox(px,1.98f+bob,pz,0.50f,0.14f,0.46f,0.055f,0.045f,0.04f) // hair
+            drawBox(px-0.39f,1.05f+bob,pz,0.18f,0.82f,0.22f,0.10f,0.12f,0.16f)
+            drawBox(px+0.39f,1.05f+bob,pz,0.18f,0.82f,0.22f,0.10f,0.12f,0.16f)
             val legSwing=if(abs(moveX)+abs(moveY)>0.1f) sin(tick*10f)*0.22f else 0f
             drawBox(px-0.18f,0.32f,pz+legSwing,0.19f,0.65f,0.22f,0.07f,0.09f,0.13f)
             drawBox(px+0.18f,0.32f,pz-legSwing,0.19f,0.65f,0.22f,0.07f,0.09f,0.13f)
