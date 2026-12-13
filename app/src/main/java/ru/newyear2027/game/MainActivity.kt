@@ -396,7 +396,13 @@ private fun MenuScreen(
                 Text("Ты хочешь встретить праздник: $newYearPlan. Твоё пожелание: $newYearWish.", color = Snow, textAlign = TextAlign.Center, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
                 Text("🎵 ПЕСЕНКА СНЕЖНОЙ НОЧИ", color = Ice, fontWeight = FontWeight.Bold)
-                Text("Снег кружится за окном,\nЗвёзды светят серебром.\nЗажигай огни скорей —\nСтанет мир ещё добрей!\n\nНовый год, скорее к нам,\nСчастье каждому домам!", color = Snow, textAlign = TextAlign.Center, lineHeight = 20.sp, fontSize = 13.sp)
+                Text("Снег кружится за окном,
+Звёзды светят серебром.
+Зажигай огни скорей —
+Станет мир ещё добрей!
+
+Новый год, скорее к нам,
+Счастье каждому домам!", color = Snow, textAlign = TextAlign.Center, lineHeight = 20.sp, fontSize = 13.sp)
                 Text("Слова песни отображаются как караоке под мелодию.", color = Ice, fontSize = 10.sp, textAlign = TextAlign.Center)
             }
         }
