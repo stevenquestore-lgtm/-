@@ -1,6 +1,11 @@
 package ru.newyear2027.game
 
 import android.os.Bundle
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import kotlin.math.PI
+import kotlin.math.sin
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -31,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +49,7 @@ private val Panel = Color(0xFF10243A)
 private val Gold = Color(0xFFFFD166)
 private val Ice = Color(0xFF8DE4F2)
 private val Snow = Color(0xFFF3FAFF)
-private const val APP_VERSION = "1.3"
+private const val APP_VERSION = "1.4"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,6 +101,17 @@ private fun NewYearGame() {
     var heroHealth by rememberSaveable { mutableIntStateOf(prefs.getInt("heroHealth", 3).coerceIn(0, 3)) }
     var gifts by rememberSaveable { mutableIntStateOf(prefs.getInt("gifts", 0)) }
     var giftFound by rememberSaveable { mutableStateOf(prefs.getBoolean("giftFound", false)) }
+    var musicOn by rememberSaveable { mutableStateOf(prefs.getBoolean("musicOn", true)) }
+    LaunchedEffect(musicOn) { prefs.edit().putBoolean("musicOn", musicOn).apply() }
+    val musicTrack = remember { createWinterMusicTrack() }
+    LaunchedEffect(musicOn) {
+        if (musicOn) {
+            if (musicTrack.playState != AudioTrack.PLAYSTATE_PLAYING) musicTrack.play()
+        } else if (musicTrack.playState == AudioTrack.PLAYSTATE_PLAYING) musicTrack.pause()
+    }
+    DisposableEffect(musicTrack) {
+        onDispose { try { musicTrack.pause(); musicTrack.flush(); musicTrack.release() } catch (_: Exception) {} }
+    }
     var updateStatus by rememberSaveable { mutableStateOf("Установлена версия $APP_VERSION") }
     var updateBusy by rememberSaveable { mutableStateOf(false) }
     val updateScope = rememberCoroutineScope()
@@ -138,6 +155,7 @@ private fun NewYearGame() {
                         hasProgress = digits.isNotEmpty() || stageIndex > 0 || flakes > 0,
                         updateStatus = updateStatus,
                         updateBusy = updateBusy,
+                        musicOn = musicOn, onToggleMusic = { musicOn = !musicOn },
                         onCheckUpdates = {
                             if (!updateBusy) {
                                 updateScope.launch {
@@ -254,7 +272,7 @@ private fun Header(coins: Int, digits: String, gifts: Int) {
 @Composable
 private fun MenuScreen(
     onStart: () -> Unit, onContinue: () -> Unit, hasProgress: Boolean,
-    updateStatus: String, updateBusy: Boolean, onCheckUpdates: () -> Unit
+    updateStatus: String, updateBusy: Boolean, musicOn: Boolean, onToggleMusic: () -> Unit, onCheckUpdates: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
@@ -277,7 +295,11 @@ private fun MenuScreen(
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("▶ ПРОДОЛЖИТЬ") }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onToggleMusic, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+            Text(if (musicOn) "🔊 МУЗЫКА ВКЛЮЧЕНА" else "🔇 МУЗЫКА ВЫКЛЮЧЕНА")
+        }
+        Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onCheckUpdates, enabled = !updateBusy,
             modifier = Modifier.fillMaxWidth().height(50.dp)) {
             Text(if (updateBusy) "ПРОВЕРЯЮ…" else "🔄 ПРОВЕРИТЬ ОБНОВЛЕНИЯ")
@@ -362,8 +384,9 @@ private fun GameScreen(
         Text(stage.title, color = Snow, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
         Text(stage.place, color = Ice, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF102A43)),
-            shape = RoundedCornerShape(22.dp)) {
+        Card(modifier = Modifier.graphicsLayer(rotationX = 9f, rotationZ = -1.5f, cameraDistance = 24f),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF102A43)),
+            shape = RoundedCornerShape(22.dp), elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)) {
             Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("КАРТА ЛОКАЦИИ • СНЕЖИНКА ${(flakes + 1).coerceAtMost(3)} ИЗ 3", color = Ice,
                     fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -556,6 +579,34 @@ private fun FeatureChip(label: String) {
         .padding(horizontal = 12.dp, vertical = 8.dp), color = Ice, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 }
 
+
+private fun createWinterMusicTrack(): AudioTrack {
+    val sampleRate = 22050
+    val notes = doubleArrayOf(659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 523.25, 587.33,
+        659.25, 783.99, 987.77, 880.0, 783.99, 659.25, 587.33, 523.25,
+        587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 493.88, 523.25,
+        587.33, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 523.25)
+    val noteSamples = sampleRate / 3
+    val pcm = ShortArray(notes.size * noteSamples)
+    notes.forEachIndexed { index, frequency ->
+        for (i in 0 until noteSamples) {
+            val envelope = minOf(1.0, i / 350.0, (noteSamples - i) / 900.0).coerceAtLeast(0.0)
+            val wave = sin(2.0 * PI * frequency * i / sampleRate) * envelope
+            pcm[index * noteSamples + i] = (wave * 5000).toInt().toShort()
+        }
+    }
+    val track = AudioTrack.Builder()
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+        .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+        .setBufferSizeInBytes(pcm.size * 2)
+        .setTransferMode(AudioTrack.MODE_STATIC).build()
+    track.write(pcm, 0, pcm.size)
+    track.setLoopPoints(0, pcm.size, -1)
+    track.setVolume(0.28f)
+    return track
+}
 
 private suspend fun checkForGameUpdate(context: Context): String = withContext(Dispatchers.IO) {
     val api = URL("https://api.github.com/repos/stevenquestore-lgtm/-/releases/latest")
