@@ -39,7 +39,7 @@ class CityGameActivity : Activity() {
         root.addView(game, FrameLayout.LayoutParams(-1, -1))
 
         hud = TextView(this).apply {
-            text = "ВЛАДИМИР ЧЕПРАСОВ  •  $250\nПОСЛЕДНИЙ РАЙОН\nГлава 1: Вернуться домой. Найди автомастерскую."
+            text = "ВЛАДИМИР ЧЕПРАСОВ  •  $250\nГЛАВА 1: ВОЗВРАЩЕНИЕ\nПосле долгого отсутствия Владимир вернулся в старый район. Механик у автомастерской — единственный, кто может рассказать, что здесь произошло. Доберись до него."
             setTextColor(Color.WHITE); textSize = 14f; setPadding(22, 14, 22, 14)
             setBackgroundColor(0xAA101820.toInt())
         }
